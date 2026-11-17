@@ -1,6 +1,6 @@
 # Frontend consumer contract — DRAFT (D → C)
 
-**Proposed by:** Jeffrey (D). **Reviewer:** John (C); Jenn (B) for the weekly section. **Status:** proposal for the 17 Nov sync, not frozen.
+**Proposed by:** Jeffrey (D). **Reviewer:** John (C); Jenn (B) for the weekly section. **Status:** Q1–Q3 answered by C on 17 Nov (paths and status/HTTP split accepted; evidence comes display-ready; session ID kept in `localStorage`). The authoritative contract is now [API catalog v0.9.0](api-catalog_v0.9.0.md). Q4–Q5 (weekly definitions, guide gaps) remain open with B.
 **Date:** 17 Nov 2026 (SGT).
 
 `contracts_2026-11-16.md` says route paths and JSON schemas are C's decision. This file records **what the React UI currently expects**, so C can confirm, rename or reject fields. If C changes a name, only `frontend/src/api/client.js` (and the mock fixtures) need editing.
