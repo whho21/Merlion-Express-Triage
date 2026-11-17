@@ -8,7 +8,7 @@
 
 ## Scope
 
-Implements C's handoff items 1–8 and API catalog v0.9.0 §3 and §7 in `frontend/`.
+Implements C's handoff items 1–8 and API catalog v0.9.1 §3 and §7 in `frontend/`.
 
 | Handoff item | What changed |
 |---|---|

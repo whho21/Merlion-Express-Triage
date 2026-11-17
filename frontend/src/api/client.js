@@ -2,7 +2,7 @@
 // Pages never call fetch() directly. Each feature chooses its own data source
 // (see config.js): real API, synthetic fixture, or "not connected".
 //
-// Routes follow API catalog v0.9.0 §2 (agreed with C, 17 Nov).
+// Routes follow API catalog v0.9.1 §2 (agreed with C, 17 Nov).
 
 import { API_BASE, REQUEST_TIMEOUT_MS, featureSource } from '../config.js';
 import * as mock from './mockServer.js';

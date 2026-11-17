@@ -93,7 +93,7 @@ src/
 
 ## Known gaps / next steps
 
-1. Routes and `ComplaintResult` follow API catalog v0.9.0 (C confirmed 17 Nov). Weekly endpoints and B's live order lookup are pending on the backend.
+1. Routes and `ComplaintResult` follow API catalog v0.9.1 (C confirmed 17 Nov). Weekly endpoints and B's live order lookup are pending on the backend.
 2. Swap hash routing for `react-router` (Lesson 2.8) and plain validation for Yup (Lesson 2.11) if the team agrees to add those dependencies.
 3. Add Vitest + React Testing Library checks for the triage reducer and journey states (Lesson 2.9).
 4. Add `weekly` to `VITE_API_FEATURES` in `.env.live` when C ships HTTP-04/05 and B's definitions are signed off.
