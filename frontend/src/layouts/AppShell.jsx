@@ -1,5 +1,7 @@
-import { isMock } from '../api/client.js';
+import { PROFILE, featureSource } from '../config.js';
 import styles from './AppShell.module.css';
+
+const SOURCE_TEXT = { live: 'live API', demo: 'demo data (synthetic)', off: 'not connected' };
 
 const NAV = [
   { path: '/triage', label: 'Complaint triage', icon: '✉' },
@@ -35,7 +37,11 @@ export default function AppShell({ current, children }) {
           </ul>
         </nav>
         <div className={styles.sideFoot}>
-          <span className={`${styles.envBadge} ${isMock ? styles.envMock : styles.envLive}`}>{isMock ? 'MOCK · synthetic data' : 'LIVE API'}</span>
+          <span className={`${styles.envBadge} ${PROFILE === 'demo' ? styles.envMock : styles.envLive}`}>
+            {PROFILE === 'demo' ? 'DEMO profile' : 'LIVE profile'}
+          </span>
+          <span>Triage: {SOURCE_TEXT[featureSource('triage')]}</span>
+          <span>Weekly: {SOURCE_TEXT[featureSource('weekly')]}</span>
           <span>Recommendation-only</span>
           <span>Team 2 · AIE1-FT capstone</span>
         </div>
