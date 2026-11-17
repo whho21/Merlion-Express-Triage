@@ -10,7 +10,8 @@ const MAX_LENGTH = 8000;
 function validate(text) {
   const t = text.trim();
   if (!t) return 'Paste the customer email first.';
-  if (t.length < MIN_LENGTH) return `That looks too short to triage (at least ${MIN_LENGTH} characters).`;
+  if (/^\S+@\S+\.\S+$/.test(t)) return "That looks like an email address. Paste the full complaint email (subject and message), not just the sender's address.";
+  if (t.length < MIN_LENGTH) return `That looks too short to triage. Paste the full complaint email (at least ${MIN_LENGTH} characters).`;
   if (t.length > MAX_LENGTH) return `Please paste one email at a time (max ${MAX_LENGTH} characters).`;
   return null;
 }
