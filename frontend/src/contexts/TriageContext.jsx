@@ -60,8 +60,8 @@ export function TriageProvider({ children }) {
         dispatch({ type: 'requestStarted', request: { kind: 'recover' } });
         try {
           const result = await getSession(id);
-          const firstUser = result.messages?.find((m) => m.role === 'user');
-          dispatch({ type: 'recovered', result, emailText: firstUser?.text });
+          rememberSession(result.session_id);
+          dispatch({ type: 'recovered', result });
         } catch (error) {
           dispatch({ type: 'requestFailed', error });
         }

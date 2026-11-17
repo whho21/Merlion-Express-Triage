@@ -12,6 +12,13 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
     <div className={styles.result}>
       <StatusBanner result={result} />
 
+      {result.recovered && (
+        <p className={styles.mutedText} role="note">
+          Recovered from the server after a restart. The original email is not stored (privacy), so the form is empty;
+          the saved result below is unchanged.
+        </p>
+      )}
+
       {result.follow_up_answer && (
         <div className={`card ${styles.answerCard}`}>
           <span className={styles.kicker}>Follow-up answer</span>
@@ -26,6 +33,13 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
           )}
 
           {result.recommendation && <RecommendationCard rec={result.recommendation} />}
+
+          {!result.recommendation && !result.abstention && ['found', 'partial'].includes(result.status) && (
+            <div className={`card ${styles.abstainCard}`}>
+              <span className={styles.kicker}>Recommendation pending</span>
+              <p>The assistant has not produced a policy-based recommendation for this complaint yet.</p>
+            </div>
+          )}
 
           {result.abstention && !result.recommendation && (
             <div className={`card ${styles.abstainCard}`}>
@@ -62,6 +76,9 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
           )}
 
           {result.session_id && ['found', 'partial'].includes(result.status) && <FollowUpBox onAsk={onFollowUp} busy={busy} />}
+          {result.session_id && result.status === 'ambiguous' && !result.candidates?.length && (
+            <ReplyBox question={result.clarification?.question} hint={result.clarification?.hint} onReply={onFollowUp} busy={busy} />
+          )}
         </div>
 
         <aside className={styles.sideCol}>
@@ -133,13 +150,13 @@ function CandidatePicker({ result, onChoose, busy }) {
             </div>
             <dl className={styles.facts}>
               <dt>Created</dt>
-              <dd>{c.created}</dd>
+              <dd>{show(c.created)}</dd>
               <dt>Status</dt>
-              <dd>{c.status}</dd>
+              <dd>{show(c.status)}</dd>
               <dt>Zone</dt>
-              <dd>{c.zone}</dd>
+              <dd>{show(c.zone)}</dd>
               <dt>Postal</dt>
-              <dd>{c.postal_code}</dd>
+              <dd>{show(c.postal_code)}</dd>
             </dl>
             <p className={styles.mutedText}>{c.evidence_for}</p>
             <button type="button" className="btn" disabled={busy} onClick={() => onChoose(c)}>
@@ -212,6 +229,8 @@ function EvidenceCard({ ev }) {
   );
 }
 
+const show = (v) => (v === null || v === undefined || v === '' ? 'Not available' : v);
+
 function OrderCard({ order }) {
   return (
     <div className={`card ${styles.sideCard}`}>
@@ -231,26 +250,51 @@ function OrderCard({ order }) {
         </div>
         <div className={styles.factRow}>
           <dt>Customer</dt>
-          <dd>{order.customer}</dd>
+          <dd>{show(order.customer)}</dd>
         </div>
         <div className={styles.factRow}>
           <dt>Postal code</dt>
-          <dd>{order.postal_code}</dd>
+          <dd>{show(order.postal_code)}</dd>
         </div>
         <div className={styles.factRow}>
           <dt>Ops zone</dt>
-          <dd>{order.zone}</dd>
+          <dd>{show(order.zone)}</dd>
         </div>
         <div className={styles.factRow}>
           <dt>Driver</dt>
-          <dd>{order.driver_code}</dd>
+          <dd>{show(order.driver_code)}</dd>
         </div>
         <div className={styles.factRow}>
           <dt>Promised</dt>
-          <dd>{order.promised_date}</dd>
+          <dd>{show(order.promised_date)}</dd>
         </div>
       </dl>
     </div>
+  );
+}
+
+function ReplyBox({ question, hint, onReply, busy }) {
+  const [text, setText] = useState('');
+  function submit(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onReply(text.trim());
+    setText('');
+  }
+  return (
+    <form className={`card ${styles.clarifyCard}`} onSubmit={submit}>
+      <label htmlFor="reply" className={styles.kicker}>
+        Clarification needed — reply in this session
+      </label>
+      <p className={styles.clarifyQ}>{question ?? 'More information is needed.'}</p>
+      {hint && <p className={styles.mutedText}>{hint}</p>}
+      <div className={styles.followRow} style={{ marginTop: 'var(--space-3)' }}>
+        <input id="reply" value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. The order number is 98101" disabled={busy} />
+        <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
+          Send reply
+        </button>
+      </div>
+    </form>
   );
 }
 

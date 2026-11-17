@@ -1,22 +1,27 @@
 import { useTriage } from '../contexts/triageContextObject.js';
 import { readRememberedSession } from '../utils/session.js';
-import { isMock } from '../api/client.js';
+import { featureSource } from '../config.js';
+import SourceTag from '../components/SourceTag.jsx';
 import ComplaintForm from '../components/triage/ComplaintForm.jsx';
 import ProgressSteps from '../components/triage/ProgressSteps.jsx';
 import ErrorPanel from '../components/triage/ErrorPanel.jsx';
 import ResultView from '../components/triage/ResultView.jsx';
+import NotConnected from '../components/NotConnected.jsx';
 import styles from './Pages.module.css';
 
 export default function TriagePage() {
   const { state, actions } = useTriage();
   const busy = state.phase === 'submitting';
-  const canRecover = !state.result && Boolean(readRememberedSession());
+  const source = featureSource('triage');
+  const canRecover = source !== 'off' && !state.result && Boolean(readRememberedSession());
 
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>
         <div>
-          <h1 className={styles.h1}>Complaint triage</h1>
+          <h1 className={styles.h1}>
+            Complaint triage <SourceTag source={source} />
+          </h1>
           <p className={styles.lede}>From one customer email to a cited, policy-based recommendation — or an honest “not on file”.</p>
         </div>
         <div className={styles.headerActions}>
@@ -33,13 +38,17 @@ export default function TriagePage() {
         </div>
       </header>
 
-      <ComplaintForm
-        value={state.emailText}
-        onChange={actions.setEmailText}
-        onSubmit={actions.submit}
-        submitting={busy}
-        isMock={isMock}
-      />
+      {source === 'off' ? (
+        <NotConnected feature="Complaint triage" />
+      ) : (
+        <ComplaintForm
+          value={state.emailText}
+          onChange={actions.setEmailText}
+          onSubmit={actions.submit}
+          submitting={busy}
+          isMock={source === 'demo'}
+        />
+      )}
 
       {busy && <ProgressSteps />}
 
