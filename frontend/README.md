@@ -7,15 +7,40 @@ The UI runs today against a **synthetic in-browser mock API**, so the customer j
 ## Run it
 
 ```bash
-cd frontend
-npm install
-cp .env.example .env.development.local   # optional; defaults to mock mode
-npm run dev                               # http://localhost:5173
-npm run lint
-npm run build
+npm --prefix frontend ci            # first time (or npm install)
+npm --prefix frontend run dev:demo  # synthetic demo data, no backend needed
+npm --prefix frontend run dev:live  # real API for configured features (start C's API first)
+npm --prefix frontend run lint
+npm --prefix frontend run build:demo
+npm --prefix frontend run build:live
 ```
 
-No new npm dependencies were added. Charts are small SVG/HTML React components in `src/components/charts/`, so `package-lock.json` is unchanged.
+Plain `npm run dev` / `npm run build` behave like the demo profile (no `.env` file → fixtures).
+
+No new npm dependencies were added. Charts are small SVG/HTML React components in `src/components/charts/`.
+
+### Demo vs live, per feature (C's handoff 17 Nov; API catalog §7)
+
+| Feature endpoint | Demo profile (`VITE_USE_MOCK=true`) | Live profile (`VITE_USE_MOCK=false`) |
+|---|---|---|
+| Not listed in `VITE_API_FEATURES` | Synthetic fixture, **Demo data** tag | No call, **Not connected** state |
+| Listed, API succeeds | Real response, **Live** tag | Real response, **Live** tag |
+| Listed, API fails | Error state + Retry when allowed; **no fixture fallback** | Same |
+| Listed, no records | **No data found**; no fixture | Same |
+
+Features: `triage` = `POST /api/complaints`, `POST /api/sessions/{id}/messages`, `GET /api/sessions/{id}`; `weekly` = `GET /api/weekly/weeks`, `GET /api/weekly`. As of 17 Nov C has implemented `triage` only, so `.env.live` lists `triage` and the weekly page shows **Not connected** in live builds.
+
+### Live check against C's API (WSL/macOS)
+
+```bash
+# terminal 1 — C's API on http://127.0.0.1:8000 (see backend/api_service/backend_API_setup.md)
+source .venv/bin/activate
+python -m uvicorn backend.api_service.app:app --host 127.0.0.1 --port 8000
+# terminal 2 — React in live mode; /api is proxied to port 8000 (same-origin, no CORS needed)
+npm --prefix frontend run dev:live
+```
+
+With C's default provider, journeys that work end-to-end today: refusal, no-order clarification → reply, `503 DEPENDENCY_UNAVAILABLE` → Retry, and "Resume last session" after restarting the API. Ordinary order lookups return 503 until B's structured provider is wired.
 
 ## What is in the UI
 
@@ -31,8 +56,12 @@ In mock mode a **Demo scenario** picker on the triage page loads one synthetic e
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VITE_API_BASE_URL` | empty | C's API base URL, e.g. `http://localhost:8000` |
-| `VITE_USE_MOCK` | `true` | `false` calls the real API (requires `VITE_API_BASE_URL`) |
+| `VITE_USE_MOCK` | `true` | Profile. Parsed explicitly: only `true`/`false`; anything else warns and uses `true` |
+| `VITE_API_FEATURES` | empty | Comma list of features with real endpoints: `triage`, `weekly` |
+| `VITE_API_BASE_URL` | empty | Empty = same-origin `/api` (dev server proxies it). Or a full URL, e.g. `http://127.0.0.1:8000` (C's launcher sets this; CORS allows port 5173) |
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Where the dev/preview server forwards `/api` (only used when the base URL is empty) |
+
+Profiles live in `frontend/.env.demo` and `frontend/.env.live` (committed; non-secret values only; the root `.gitignore` allows exactly these two). Personal overrides go in `.env.demo.local` / `.env.live.local` (git-ignored). **Restart Vite or rebuild after changing any `VITE_` value.**
 
 **Never put the LLM key in a `VITE_` variable.** Vite copies `VITE_` values into browser JavaScript (Lesson 2.11). The key stays in the backend's `.env`.
 
@@ -64,7 +93,8 @@ src/
 
 ## Known gaps / next steps
 
-1. Route paths and JSON fields are D's proposal — see `docs/02-Design/frontend-ui-contract-draft.md`. C confirms or changes them; only `src/api/client.js` should need edits.
+1. Routes and `ComplaintResult` follow API catalog v0.9.1 (C confirmed 17 Nov). Weekly endpoints and B's live order lookup are pending on the backend.
 2. Swap hash routing for `react-router` (Lesson 2.8) and plain validation for Yup (Lesson 2.11) if the team agrees to add those dependencies.
 3. Add Vitest + React Testing Library checks for the triage reducer and journey states (Lesson 2.9).
-4. Replace synthetic weekly data with B's `weekly_complaints` via C's API once definitions are signed off.
+4. Add `weekly` to `VITE_API_FEATURES` in `.env.live` when C ships HTTP-04/05 and B's definitions are signed off.
+5. Optional: read `GET /api/health` to show per-feature readiness in the sidebar (not wired; readiness is configured per build today).

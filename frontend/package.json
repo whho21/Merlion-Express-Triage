@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:demo": "vite --mode demo",
+    "dev:live": "vite --mode live",
     "build": "vite build",
+    "build:demo": "vite build --mode demo",
+    "build:live": "vite build --mode live",
     "lint": "eslint .",
     "preview": "vite preview"
   },

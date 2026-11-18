@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getWeekly, getWeeks, isMock } from '../api/client.js';
+import { getWeekly, getWeeks } from '../api/client.js';
+import { featureSource } from '../config.js';
+import SourceTag from '../components/SourceTag.jsx';
+import NotConnected from '../components/NotConnected.jsx';
 import ChartFrame from '../components/charts/ChartFrame.jsx';
 import StackedColumns from '../components/charts/StackedColumns.jsx';
 import BarList from '../components/charts/BarList.jsx';
@@ -30,32 +33,70 @@ const fmtWeek = (w) =>
   new Date(`${w}T00:00:00Z`).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fmtWeekLong = (w) =>
   new Date(`${w}T00:00:00Z`).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const sgd = (n) => `S$${n.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Unavailable calculations stay unknown ("—"), never zero (API catalog §3.4).
+const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
+const num = (n) => (isNum(n) ? n : '—');
+const sgd = (n) => (isNum(n) ? `S$${n.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+const addOrNull = (a, b) => (isNum(a) && isNum(b) ? a + b : null);
+
+const SOURCE = featureSource('weekly');
+
+// Fill in missing lists/objects so the page never crashes; numeric totals keep their nulls.
+function normalize(raw) {
+  const r = raw ?? {};
+  const zc = r.zone_category ?? {};
+  return {
+    ...r,
+    period: r.period ?? {},
+    totals: r.totals ?? {},
+    definitions: Array.isArray(r.definitions) ? r.definitions : [],
+    by_zone: Array.isArray(r.by_zone) ? r.by_zone : [],
+    by_driver: Array.isArray(r.by_driver) ? r.by_driver : [],
+    by_category: Array.isArray(r.by_category) ? r.by_category : [],
+    by_resolution: Array.isArray(r.by_resolution) ? r.by_resolution : [],
+    zone_category: {
+      zones: Array.isArray(zc.zones) ? zc.zones : [],
+      categories: Array.isArray(zc.categories) ? zc.categories : [],
+      rows: Array.isArray(zc.rows) ? zc.rows : [],
+    },
+    trend: (Array.isArray(r.trend) ? r.trend : []).map((t) => ({ ...t, by_zone: t.by_zone ?? {} })),
+    limitations: Array.isArray(r.limitations) ? r.limitations : [],
+    citations: Array.isArray(r.citations) ? r.citations : [],
+  };
+}
+
+// Weeks list, then the latest week. Pure async: callers decide what to set.
+async function fetchInitial() {
+  const res = await getWeeks();
+  const list = Array.isArray(res?.weeks) ? res.weeks : [];
+  if (!list.length) return { weeks: [], week: null, data: null };
+  const latest = list[list.length - 1];
+  return { weeks: list, week: latest, data: normalize(await getWeekly(latest)) };
+}
 
 export default function WeeklyPage() {
   const [weeks, setWeeks] = useState([]);
   const [week, setWeek] = useState(null);
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(SOURCE !== 'off');
+  // stage: 'initial' (weeks list -> latest week) or 'week' (one selected week)
   const [error, setError] = useState(null);
   const [zoneFilter, setZoneFilter] = useState(null);
   const [showUnknown, setShowUnknown] = useState(true);
 
   // Lesson 2.5: fetch on mount; loading starts true; state is only set after the await.
   useEffect(() => {
+    if (SOURCE === 'off') return undefined;
     let ignore = false;
     (async () => {
       try {
-        const res = await getWeeks();
+        const r = await fetchInitial();
         if (ignore) return;
-        const latest = res.weeks[res.weeks.length - 1];
-        const first = await getWeekly(latest);
-        if (ignore) return;
-        setWeeks(res.weeks);
-        setWeek(latest);
-        setData(first);
+        setWeeks(r.weeks);
+        setWeek(r.week);
+        setData(r.data);
       } catch (err) {
-        if (!ignore) setError(err);
+        if (!ignore) setError({ err, stage: 'initial' });
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -65,14 +106,32 @@ export default function WeeklyPage() {
     };
   }, []);
 
+  // Issue #3: if the weeks list failed, Retry repeats that whole first step (never week_start=null).
+  async function retryInitial() {
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await fetchInitial();
+      setWeeks(r.weeks);
+      setWeek(r.week);
+      setData(r.data);
+    } catch (err) {
+      setError({ err, stage: 'initial' });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function loadWeek(w) {
+    if (!w) return;
     setWeek(w);
     setLoading(true);
     setError(null);
     try {
-      setData(await getWeekly(w));
+      setData(normalize(await getWeekly(w)));
     } catch (err) {
-      setError(err);
+      setData(null); // never leave another week's numbers on screen under this week's label
+      setError({ err, stage: 'week' });
     } finally {
       setLoading(false);
     }
@@ -90,11 +149,17 @@ export default function WeeklyPage() {
     <div className={styles.page}>
       <header className={styles.pageHeader}>
         <div>
-          <h1 className={styles.h1}>Weekly complaints by driver &amp; zone</h1>
+          <h1 className={styles.h1}>
+            Weekly complaints by driver &amp; zone <SourceTag source={SOURCE} />
+          </h1>
           <p className={styles.lede}>Which drivers and zones cause the most complaints — with the counting rules on the page and unknowns kept visible.</p>
         </div>
       </header>
 
+      {SOURCE === 'off' && <NotConnected feature="Weekly insights" />}
+
+      {SOURCE !== 'off' && (
+      <>
       <div className={`card ${styles.filterBar}`} role="group" aria-label="Filters">
         <div className={styles.weekPicker}>
           <button type="button" className="btn" onClick={() => step(-1)} disabled={loading || weeks.indexOf(week) <= 0} aria-label="Previous week">
@@ -143,7 +208,7 @@ export default function WeeklyPage() {
         </label>
       </div>
 
-      {isMock && (
+      {(SOURCE === 'demo' || data?.synthetic) && (
         <p className={styles.mockNote}>
           <strong>Synthetic data.</strong> Numbers are generated for the demo UI. Real figures will come from B’s <code>weekly_complaints</code> via C’s API.
         </p>
@@ -151,10 +216,19 @@ export default function WeeklyPage() {
 
       {error && (
         <div className={styles.errorBox} role="alert">
-          Could not load this week: {error.message}{' '}
-          <button type="button" className="btn" onClick={() => loadWeek(week)}>
-            Retry
-          </button>
+          {error.stage === 'initial' ? 'Could not load the list of weeks: ' : `Could not load the week of ${fmtWeekLong(week)}: `}
+          {error.err.message}{' '}
+          {error.err.retryable !== false && (
+            <button type="button" className="btn" onClick={() => (error.stage === 'initial' ? retryInitial() : loadWeek(week))}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && weeks.length === 0 && (
+        <div className={`card ${styles.skeleton}`} role="status">
+          <strong>No data found.</strong> The weekly service has no published weeks yet.
         </div>
       )}
 
@@ -163,15 +237,29 @@ export default function WeeklyPage() {
       {view && (
         <div className={`${styles.weekly} ${loading ? styles.dim : ''}`} aria-busy={loading}>
           <section className={styles.kpis} aria-label="Key figures">
-            <Kpi label="Complaints (all zones)" value={view.totals.complaints} sub={`${data.period.week_start} → ${data.period.week_end} SGT`} spark={view.trendTotals} />
-            <Kpi label="Duplicates merged" value={data.totals.duplicates_merged} sub={`${data.totals.rows_logged} rows logged → ${data.totals.complaints} complaints`} />
-            <Kpi label="Unknown zone / driver" value={`${data.totals.unknown_zone} / ${data.totals.unknown_driver}`} sub="kept visible, not dropped" tone="neutral" />
-            <Kpi label="Refunds + vouchers" value={sgd(data.totals.refunds_sgd + data.totals.vouchers_sgd)} sub={`${sgd(data.totals.refunds_sgd)} refunds · ${sgd(data.totals.vouchers_sgd)} vouchers`} />
+            <Kpi label="Complaints (all zones)" value={num(data.totals.complaints)} sub={`${data.period.week_start ?? '?'} → ${data.period.week_end ?? '?'} SGT`} spark={view.trendTotals} />
+            <Kpi label="Duplicates merged" value={num(data.totals.duplicates_merged)} sub={`${num(data.totals.rows_logged)} rows logged → ${num(data.totals.complaints)} complaints`} />
+            <Kpi label="Unknown zone / driver" value={`${num(data.totals.unknown_zone)} / ${num(data.totals.unknown_driver)}`} sub="kept visible, not dropped" tone="neutral" />
+            <Kpi
+              label="Refunds + vouchers"
+              value={sgd(addOrNull(data.totals.refunds_sgd, data.totals.vouchers_sgd))}
+              sub={`${sgd(data.totals.refunds_sgd)} refunds · ${sgd(data.totals.vouchers_sgd)} vouchers`}
+            />
             <Kpi
               label="Guide vs agent gaps"
-              value={data.totals.guide_gaps}
-              sub={`${data.totals.approvals_missing} of ${data.totals.approvals_needed} refunds > $50 lack approval`}
-              tone={data.totals.guide_gaps + data.totals.approvals_missing > 0 ? 'warn' : 'good'}
+              value={num(data.totals.guide_gaps)}
+              sub={
+                isNum(data.totals.approvals_missing) && isNum(data.totals.approvals_needed)
+                  ? `${data.totals.approvals_missing} of ${data.totals.approvals_needed} refunds > $50 lack approval`
+                  : 'Approval check not available yet'
+              }
+              tone={
+                !isNum(data.totals.guide_gaps)
+                  ? 'neutral'
+                  : data.totals.guide_gaps + (data.totals.approvals_missing ?? 0) > 0
+                    ? 'warn'
+                    : 'good'
+              }
             />
           </section>
 
@@ -184,11 +272,14 @@ export default function WeeklyPage() {
               columns: ['Week of', ...view.zoneSeries.map((s) => s.label), 'Total'],
               rows: data.trend.map((t) => [
                 fmtWeekLong(t.week_start),
-                ...view.zoneSeries.map((s) => t.by_zone[s.key] ?? 0),
-                view.zoneSeries.reduce((sum, s) => sum + (t.by_zone[s.key] ?? 0), 0),
+                ...view.zoneSeries.map((s) => t.by_zone?.[s.key] ?? 0),
+                view.zoneSeries.reduce((sum, s) => sum + (t.by_zone?.[s.key] ?? 0), 0),
               ]),
             }}
           >
+            {data.trend.length === 0 ? (
+              <EmptyChart />
+            ) : (
             <StackedColumns
               series={view.zoneSeries}
               columns={data.trend.map((t) => ({ key: t.week_start, label: t.week_start, values: t.by_zone }))}
@@ -197,6 +288,7 @@ export default function WeeklyPage() {
               formatLabel={fmtWeek}
               ariaLabel="Stacked column chart of weekly complaints by zone over the last 12 weeks"
             />
+            )}
           </ChartFrame>
 
           <div className={styles.twoCol}>
@@ -209,6 +301,7 @@ export default function WeeklyPage() {
                 rows: view.drivers.map((d) => [d.driver_code, d.complaints, d.main_zone, d.top_category]),
               }}
             >
+              {view.drivers.length === 0 && <EmptyChart />}
               <BarList
                 maxItems={10}
                 items={view.drivers.map((d) => ({
@@ -229,6 +322,7 @@ export default function WeeklyPage() {
                 rows: view.zones.map((z) => [z.zone, z.complaints]),
               }}
             >
+              {view.zones.length === 0 && <EmptyChart />}
               <BarList
                 items={view.zones.map((z) => ({ label: z.zone, value: z.complaints, color: ZONE_COLOR[z.zone], unknown: z.zone === 'Unknown' }))}
                 onSelect={setZoneFilter}
@@ -247,7 +341,11 @@ export default function WeeklyPage() {
                 rows: view.heatRows.map((r) => [r.zone, ...r.values]),
               }}
             >
-              <Heatmap rows={view.heatRows} columns={data.zone_category.categories} ariaLabel="Heatmap of complaints by zone and category" />
+              {view.heatRows.length === 0 ? (
+                <EmptyChart />
+              ) : (
+                <Heatmap rows={view.heatRows} columns={data.zone_category.categories} ariaLabel="Heatmap of complaints by zone and category" />
+              )}
             </ChartFrame>
 
             <ChartFrame
@@ -259,11 +357,15 @@ export default function WeeklyPage() {
                 rows: data.by_resolution.map((r) => [r.resolution, r.cases]),
               }}
             >
-              <Donut
-                centerLabel="cases"
-                ariaLabel="Donut chart of resolutions"
-                slices={data.by_resolution.map((r) => ({ label: r.resolution, value: r.cases, color: RESOLUTION_COLOR[r.resolution] }))}
-              />
+              {data.by_resolution.length === 0 ? (
+                <EmptyChart />
+              ) : (
+                <Donut
+                  centerLabel="cases"
+                  ariaLabel="Donut chart of resolutions"
+                  slices={data.by_resolution.map((r) => ({ label: r.resolution, value: r.cases, color: RESOLUTION_COLOR[r.resolution] }))}
+                />
+              )}
             </ChartFrame>
           </div>
 
@@ -292,8 +394,14 @@ export default function WeeklyPage() {
           </div>
         </div>
       )}
+      </>
+      )}
     </div>
   );
+}
+
+function EmptyChart() {
+  return <p className={styles.lede}>No data found for this view.</p>;
 }
 
 function Kpi({ label, value, sub, spark, tone }) {
@@ -323,7 +431,7 @@ function deriveView(data, zoneFilter, showUnknown) {
   const heatRows = data.zone_category.rows.filter((r) => (showUnknown ? true : r.zone !== 'Unknown')).filter((r) => (zoneFilter ? r.zone === zoneFilter : true));
   return {
     totals: data.totals,
-    trendTotals: data.trend.map((t) => t.total),
+    trendTotals: data.trend.map((t) => t.total).filter(isNum),
     zoneSeries,
     drivers,
     zones,

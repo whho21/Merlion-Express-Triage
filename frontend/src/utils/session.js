@@ -1,5 +1,8 @@
 // Remembers the last session ID in this browser so the UI can recover after a backend restart.
-const SESSION_KEY = 'merlion-last-session-id';
+// Kept per data source so a demo session ID is never sent to the real API.
+import { featureSource } from '../config.js';
+
+const SESSION_KEY = `merlion-last-session-id:${featureSource('triage')}`;
 
 export function rememberSession(id) {
   try {

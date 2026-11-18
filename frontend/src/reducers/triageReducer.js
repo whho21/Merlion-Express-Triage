@@ -49,15 +49,18 @@ export function triageReducer(state, action) {
     case 'requestFailed':
       return { ...state, phase: 'error', error: action.error };
 
-    case 'recovered':
+    case 'recovered': {
+      // The API does not return the pasted email (privacy), so the form stays empty.
+      const saved = (action.result.messages ?? []).map((m, i) => ({ role: m.role, text: m.text, at: i }));
       return {
         ...state,
         phase: 'done',
         result: action.result,
         sessionId: action.result.session_id,
-        emailText: action.emailText ?? state.emailText,
-        history: [{ role: 'system', text: 'Session recovered after restart.', at: Date.now() }],
+        emailText: '',
+        history: [{ role: 'system', text: 'Session recovered after restart.', at: -1 }, ...saved],
       };
+    }
 
     case 'reset':
       return { ...initialTriageState };
