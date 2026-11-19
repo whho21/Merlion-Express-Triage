@@ -241,3 +241,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response['complaint']['category'], 'late')
         updated = self.client.post(f'/api/sessions/{sid}/messages', json={'message':'order 12345'}).json()
         self.assertEqual(updated['complaint']['category'], 'late')
+
+    def test_promised_date_direct_selection_and_clarification(self):
+        class Dated(Provider):
+            def resolve(self, text):
+                data = super().resolve(text)
+                for candidate in data['candidates']:
+                    candidate['promised_date'] = '2026-02-10' if candidate['system_version'] == 'v1' else '2026-02-11'
+                return data
+
+            def revalidate(self, version, received, identity):
+                data = self.resolve('')
+                data['candidates'][0]['promised_date'] = '2026-02-12'
+                return data
+
+        client = TestClient(create_app(Dated(), str(Path(self.tmp.name) / 'dated.db')))
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        self.assertEqual(direct['order']['promised_date'], '2026-02-10')
+        self.assertNotIn('promised_date', direct['candidates'][0])
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        self.assertTrue(all('promised_date' not in c for c in ambiguous['candidates']))
+        sid = ambiguous['session_id']
+        selected = client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(selected['order']['promised_date'], '2026-02-12')
+        self.assertEqual(client.get(f'/api/sessions/{sid}').json()['order']['promised_date'], '2026-02-12')
+        missing = client.post('/api/complaints', json={'email_text': 'late delivery'}).json()
+        clarified = client.post(f"/api/sessions/{missing['session_id']}/messages", json={'message': 'order V1-12345'}).json()
+        self.assertEqual(clarified['order']['promised_date'], '2026-02-10')
+        self.assertIsNone(self.post('order V1-12345').json()['order']['promised_date'])
+
+    def test_invalid_promised_date_is_rejected(self):
+        class BadDate(Provider):
+            def resolve(self, text):
+                data = super().resolve(text)
+                data['candidates'][0]['promised_date'] = '2026-02-30'
+                return data
+        client = TestClient(create_app(BadDate(), str(Path(self.tmp.name) / 'bad-date.db')))
+        self.assertEqual(client.post('/api/complaints', json={'email_text': 'order V1-12345'}).status_code, 503)

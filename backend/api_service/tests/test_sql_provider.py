@@ -119,6 +119,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(candidate['system_version'], 'v1')
         self.assertEqual(candidate['order_id'], 20095)
         self.assertEqual(candidate['created'], '2026-01-10')
+        self.assertEqual(candidate['promised_date'], '2026-01-12')
         self.assertEqual(candidate['status'], 'DELIVERED')
         self.assertEqual(candidate['citation']['record_key'], {'system_version': 'v1', 'order_id': 20095})
         self.assertEqual(candidate['citation']['type'], 'sql')
@@ -181,6 +182,11 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(received, '2026-11-17')
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0].citations, [1])
+        self.assertEqual(candidates[0].promised_date, '2026-01-12')
+
+    def test_null_promised_date(self):
+        provider, _ = provider_with([(1, '123'), [('v1', 20095, date(2026, 1, 10), None, 'OPEN')]])
+        self.assertIsNone(provider.resolve('order V1-20095')['candidates'][0]['promised_date'])
 
 
 class RevalidateTests(unittest.TestCase):
