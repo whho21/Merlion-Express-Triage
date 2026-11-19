@@ -140,3 +140,102 @@ docker compose exec -T mysql mysql -uroot -pcapstone merlion_express \
 
 Only do this after John approves the migration and cleaning stage remains
 explicitly tracked as pending.
+
+
+## Create Weekly view tables
+
+### Local MySQL
+
+**Verify view tables created**
+
+```bash
+mysql -u root -p merlion_express -e "SHOW FULL TABLES LIKE 'view_weekly_complaints_by_%'"
+```
+
+Expected output
+
+```
++---------------------------------------------------------+------------+
+| Tables_in_merlion_express (view_weekly_complaints_by_%) | Table_type |
++---------------------------------------------------------+------------+
+| view_weekly_complaints_by_driver                        | VIEW       |
+| view_weekly_complaints_by_zone                          | VIEW       |
++---------------------------------------------------------+------------+
+```
+
+If the view tables have not been created yet, run the case log migration.sql .
+
+**Create the view tables**
+
+```bash
+mysql -h 127.0.0.1 -u root -p merlion_express < database/case_log_migration.sql
+```
+
+- Enter the password for mysql
+- check the view tables are created using the commands above. 
+
+## Run load_clean_cases.py
+
+```bash
+read -rs 'merlion_db_password?Local MySQL root password: '
+printf '\n'
+.venv/bin/python database/load_clean_cases.py \
+  --host 127.0.0.1 \
+  --port 3306 \
+  --user root \
+  --database merlion_express \
+  --password "$merlion_db_password"
+unset merlion_db_password
+```
+
+**Expected output:**
+
+```text
+Rule version: case-clean-v0.1
+raw_case_log: 505
+clean_cases: 500
+clean_case_members: 505
+mapped source rows: 505
+```
+
+## Verify using SQL
+
+```bash
+mysql -h 127.0.0.1 -u root -p --table merlion_express <<'SQL'
+SELECT 'raw_case_log' AS table_name, COUNT(*) AS row_count FROM raw_case_log
+UNION ALL
+SELECT 'clean_cases', COUNT(*) FROM clean_cases
+UNION ALL
+SELECT 'clean_case_members', COUNT(*) FROM clean_case_members;
+
+SELECT dedup_status, COUNT(*) AS row_count
+FROM clean_case_members
+GROUP BY dedup_status;
+
+SHOW FULL TABLES WHERE Table_type = 'VIEW';
+SQL
+```
+
+**Expected Output**
+
+```text
++--------------------+-----------+
+| table_name         | row_count |
++--------------------+-----------+
+| raw_case_log       |       505 |
+| clean_cases        |       500 |
+| clean_case_members |       505 |
++--------------------+-----------+
++------------------+-----------+
+| dedup_status     | row_count |
++------------------+-----------+
+| canonical        |       500 |
+| merged_duplicate |         5 |
++------------------+-----------+
++----------------------------------+------------+
+| Tables_in_merlion_express        | Table_type |
++----------------------------------+------------+
+| view_weekly_complaints_by_driver | VIEW       |
+| view_weekly_complaints_by_zone   | VIEW       |
++----------------------------------+------------+
+```
