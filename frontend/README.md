@@ -46,7 +46,7 @@ npm --prefix frontend run dev:live
 
 Verified 18–19 Nov on real SQL: qualified order → partial with SQL and POD citations; shared order number → ambiguous → choose V2 → "No POD on file for this order in the supplied dataset."; follow-up in the same session; "Resume last session"; MySQL stopped → 503 → Retry. The cases are D-J01–J03 in `evals/developer_d_cases.json`.
 
-`./scripts/start.sh` starts the API with the default (unavailable) provider, and its `--frontend-mode live` stays blocked until weekly is implemented; use the two terminals above for live triage. The Resolution Guide card needs `output/unstructured/policy_chunks.jsonl` from `python -m backend.unstructured.ingest` (needs the client's case-log workbook in `data/tabular/`).
+`./scripts/start.sh` starts the API with the default (unavailable) provider, and its `--frontend-mode live` stays blocked until weekly is implemented; use the two terminals above for live triage. The Resolution Guide card needs `output/unstructured/policy_chunks.jsonl` from `python -m backend.unstructured.ingest --data <selected-package-root>`, with the client's case-log workbook in `<selected-package-root>/tabular/` (for example `data/team2_merlion_express_package/tabular/` for the nested package, or `data/tabular/` when the package was unzipped straight into `data/`).
 
 ## What is in the UI
 

@@ -44,7 +44,7 @@ Findings for C (approximate line numbers, `main` at `41a1ec7`):
 
 Setup gaps on D's side:
 
-5. **Resolution Guide card.** It showed "Failed — cached source could not be verified" because `output/unstructured/policy_chunks.jsonl` was missing. The client's case-log workbook is not in the package zip (`tabular/` is empty). Fix: put the workbook in `data/tabular/`, then run `python -m backend.unstructured.ingest`. C's sql cases C-HTTP01-10/12/13 expect `policy: found`. `build_index` is not needed for this card, and it uses the team key (paid embeddings), so D did not run it.
+5. **Resolution Guide card.** It showed "Failed — cached source could not be verified" because `output/unstructured/policy_chunks.jsonl` was missing. The client's case-log workbook is not in the package zip (`tabular/` is empty). Fix: put the workbook in `<selected-package-root>/tabular/` and run `python -m backend.unstructured.ingest --data <selected-package-root>` (on D's laptop the package is unzipped straight into `data/`, so `data/tabular/` and `--data data`). C's sql cases C-HTTP01-10/12/13 expect `policy: found`. `build_index` is not needed for this card; it defaults to local, free embeddings, and paid API embeddings need an explicit configuration override.
 6. **Weekly.** It stays **Not connected** in live builds. Waiting on B's aggregates/definitions (PR #21 review: canonical 505 vs 500 rows pending Q27–Q28) and C's weekly source.
 
 Client questions (drafts in `client_qa_v02.xlsx`, not yet sent): Q12 (order identity), Q13 (outcome names, incl. "Apology only") and Q16 (approval flag) change what the UI shows. Before sending, Q09 still contains an internal drafting note in the question cell, and Q09–Q28 have "Drafted" dates of 2028–2036.
