@@ -29,8 +29,8 @@ C's launcher (`scripts/start_services.py`) is unchanged. Its demo mode sets `VIT
 | Bundle demo, live (`triage`) and live (`triage,weekly`) variants with esbuild | Pass, no warnings |
 | Headless Chromium, 28 checks; real-API cases use responses copied from `backend/api_service/models.py` / `service.py` shapes | **28/28 pass**, 0 console errors (demo journeys incl. no-order reply and body failure; live refusal, clarification reply, 503 → Retry repeats the same request, identity-only selection body, 200+failed with/without Retry, `email_text`-only submit, recovery, weekly Not connected with no request; weekly list-retry sequence, nulls shown as "—", stale clearing, same-week retry, empty week list) |
 | Unused variables/imports (TypeScript `--noUnusedLocals`) | 0 |
-| `npm run lint`, `build:demo`, `build:live` with the project's own toolchain | **To run on Jeffrey's laptop before the PR** |
-| Live check against C's running FastAPI (two terminals) | **To run on Jeffrey's laptop before the PR** |
+| `npm run lint`, `build:demo`, `build:live` with the project's own toolchain | Pass on Jeffrey's laptop (18 Nov, before PR #19) |
+| Live check against C's running FastAPI (two terminals) | Pass (17–18 Nov): default provider journeys before PR #19; real-SQL journeys in the [19 Nov handoff](Jeffrey_2026-11-19-real-sql-verification.md) |
 
 ## Remaining
 
@@ -43,4 +43,4 @@ C's launcher (`scripts/start_services.py`) is unchanged. Its demo mode sets `VIT
 
 - **John (C):** review API behaviour and the `.gitignore` exception.
 - **Wai Hong (E):** the live journeys above can join the shared runner once B's provider returns real candidates.
-- **Jeffrey (D):** record the live-check results in the PR; then pitch storyline by 23 Nov.
+- **Jeffrey (D):** done — PR #19 merged 18 Nov; follow-up items moved to the [19 Nov handoff](Jeffrey_2026-11-19-real-sql-verification.md).

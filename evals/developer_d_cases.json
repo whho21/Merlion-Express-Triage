@@ -1,60 +1,95 @@
 {
   "owner": "Developer D (Jeffrey)",
-  "about": "Customer-journey cases for the shared runner (E). DRAFT: inputs are synthetic placeholders; A/B/C confirm the factual expectations against the real package and swap in a local-only fixture path (never committed client text). Expectations check behaviour the client sees: clarification, citations, honest abstention and visible errors. Plan v0.5 §6: D contributes 3 cases.",
-  "status": "draft — expectations to be verified by C (API shape) and B (identity facts)",
+  "about": "Customer-journey cases for the shared runner (E). Each case has API steps in C's step/expect schema (evals/complaint_api_http_cases.json) plus `ui` checks that a person or a browser test confirms on the React screen. Inputs are short synthetic complaint texts with order numbers that exist in the seeded instructor dump; no client email text is committed. Plan v0.5 §6: D contributes 3 cases.",
+  "status": "verified 18-19 Nov 2026 on Jeffrey's laptop (WSL): python -m scripts.run_api_demo --provider sql + npm --prefix frontend run dev:live; MySQL fingerprint orders-74167e6625448fd3. API steps are not yet in E's shared runner.",
+  "schema": "same as evals/complaint_api_http_cases.json `schema`, plus `ui` (list of visible checks) and `overlaps` (C case IDs that assert the same API behaviour; D keeps the browser view)",
   "cases": [
     {
       "id": "D-J01",
-      "category": "journey/clarification",
-      "title": "Order number that exists in v1 and v2 -> assistant asks which system; no recommendation yet",
-      "input": {"email_text": "<local fixture: complaint email whose order number exists in both systems; B to pick one from the package>"},
-      "call": "POST /api/complaints",
-      "expect": [
-        {"path": "status", "equals": "ambiguous"},
-        {"path": "candidates", "min_length": 2},
-        {"path": "candidates.*.system_version", "contains_all": ["v1", "v2"]},
-        {"path": "recommendation", "equals": null},
-        {"path": "clarification.question", "nonempty": true}
+      "name": "journey: shared order number -> choose V2 -> honest no-POD -> resume after reload",
+      "owner": "D",
+      "category": "identity",
+      "requires": "sql",
+      "client_rule": "v2 migration restarted numbering, so an unqualified number needs clarification; client Q04: no POD on file for orders after 1 Feb 2026; CS-03 recovery returns the saved snapshot",
+      "overlaps": ["C-HTTP01-11", "C-HTTP01-12", "C-HTTP02-07", "C-HTTP03-05"],
+      "steps": [
+        {
+          "action": "complaint",
+          "body": {"email_text": "Hello, my order 20001 is late and I still have not received it. Where is my parcel?"},
+          "expect": {"http": 200, "status": "ambiguous", "candidates": 2, "citations_min": 2, "recommendation_null": true, "clarification": true}
+        },
+        {
+          "action": "message",
+          "body": {"selected_candidate": {"system_version": "v2", "order_id": 20001}},
+          "expect": {"http": 200, "status": "partial", "evidence": {"pod": "not_found"}, "recommendation_null": true}
+        },
+        {
+          "action": "recover",
+          "expect": {"http": 200, "recovered": true, "provider_calls_delta": 0, "messages_withheld": true}
+        }
       ],
-      "follow_up": {
-        "call": "POST /api/sessions/{session_id}/messages",
-        "body": {"selected_candidate": {"system_version": "v1", "order_id": "<same order id>"}},
-        "expect": [
-          {"path": "session_id", "equals_previous": true},
-          {"path": "order.system_version", "equals": "v1"},
-          {"path": "status", "in": ["found", "partial", "not_found"]}
-        ]
-      }
+      "ui": [
+        "Banner 'Needs your confirmation' with two candidate cards: V1 Order 20001 (created 2025-10-01) and V2 Order 20001 (created 2026-02-01), each with a numbered sql:orders source",
+        "Clicking 'It is this V2 order' shows 'Partly answered', Order V2-20001 and the POD card text 'No POD on file for this order in the supplied dataset.'",
+        "After a page reload, 'Resume last session' restores the same result with the 'recovered after restart' tag; the complaint box stays empty with the privacy note"
+      ],
+      "note": "C-HTTP02-07 selects v1; this case selects v2 so the client's no-POD wording is seen in the browser."
     },
     {
       "id": "D-J02",
-      "category": "journey/citations",
-      "title": "Normal post-February complaint -> recommendation cites guide row + SQL record; POD reported as not on file",
-      "input": {"email_text": "<local fixture: late-delivery email for an order after 1 Feb 2026>"},
-      "call": "POST /api/complaints",
-      "expect": [
-        {"path": "status", "in": ["found", "partial"]},
-        {"path": "recommendation.citations", "min_length": 1},
-        {"path": "citations.*.source_id", "contains_prefix": "policy:"},
-        {"path": "citations.*.type", "contains": "sql"},
-        {"path": "evidence[key=pod].status", "equals": "not_found"},
-        {"path": "every_citation_ref_resolves", "equals": true}
-      ]
+      "name": "journey: qualified late complaint -> cited POD and guide evidence -> follow-up in the same session",
+      "owner": "D",
+      "category": "evidence",
+      "requires": "sql",
+      "client_rule": "client Q02: guide v2 applies to every case; catalog §3.3: every citation number resolves to a listed source; a signature or POD observation is not recipient identity",
+      "overlaps": ["C-HTTP01-10", "C-HTTP01-13"],
+      "steps": [
+        {
+          "action": "complaint",
+          "body": {"email_text": "Hi, my parcel V1-20095 is very late. Where is my parcel? Please check the delivery status for me."},
+          "expect": {"http": 200, "status": "partial", "candidates": 1, "citations_min": 4, "evidence": {"pod": "partial", "policy": "found"}, "recommendation_null": true}
+        },
+        {
+          "action": "message",
+          "body": {"message": "Was the POD checked?"},
+          "expect": {"http": 200}
+        }
+      ],
+      "ui": [
+        "LIVE tag on the page; sidebar shows 'Triage: live API' and 'Weekly: not connected'",
+        "POD card shows observed delivery time 2025-10-02T16:16 and observed driver DRV006 with citation markers that match entries in the Sources list (sql:orders row V1-20095 and two POD image fields)",
+        "Resolution Guide card is not 'Failed' once data/tabular holds the case-log workbook and ingest has run",
+        "The follow-up answer appears under the same session ID; no new complaint is created"
+      ],
+      "note": "policy 'found' and citations_min 4 need output/unstructured/policy_chunks.jsonl (python -m backend.unstructured.ingest). Without it the guide card shows Failed and 3 citations; that is a local setup gap, not an API defect."
     },
     {
       "id": "D-J03",
-      "category": "journey/error-recovery",
-      "title": "Dependency down -> safe error with retryable flag; after restore, retry succeeds in the same UI",
-      "input": {"email_text": "<any synthetic complaint>", "setup": "stop MySQL (or C's documented fault switch) before the call"},
-      "call": "POST /api/complaints",
-      "expect": [
-        {"path": "http_status_or_status", "in": [503, "failed"]},
-        {"path": "error.retryable", "equals": true},
-        {"path": "error.message", "not_contains_any": ["Traceback", "OPENAI_API_KEY", "password"]}
+      "name": "journey: database down -> safe retryable error -> Retry succeeds after restore",
+      "owner": "D",
+      "category": "recovery",
+      "requires": "sql",
+      "client_rule": "catalog §3.2: a dependency failure is 503 DEPENDENCY_UNAVAILABLE, never not_found; no raw exception or credential in the response",
+      "overlaps": [],
+      "setup": "manual: start the API with MySQL up, then `docker stop capstone-mysql` before step 1; `docker start capstone-mysql` (wait for healthy) before step 2",
+      "steps": [
+        {
+          "action": "complaint",
+          "body": {"email_text": "My parcel V1-20095 is late, please check where it is."},
+          "expect": {"http": 503, "error_code": "DEPENDENCY_UNAVAILABLE", "text_absent": ["Traceback", "password", "OPENAI_API_KEY", "mysql.connector"]}
+        },
+        {
+          "action": "complaint",
+          "body": {"email_text": "My parcel V1-20095 is late, please check where it is."},
+          "expect": {"http": 200, "status": "partial"}
+        }
       ],
-      "after_restore": {
-        "expect": [{"path": "status", "in": ["found", "partial", "ambiguous", "not_found"]}]
-      }
+      "ui": [
+        "Error panel shows a friendly message and a Retry button (retryable); no stack trace or database name",
+        "No fixture or old result is shown while the error is on screen",
+        "After MySQL is back, clicking Retry shows the V1-20095 result without retyping the complaint"
+      ],
+      "note": "E's runner needs a fault switch (stop/start MySQL or a failing provider) to automate step 1; until then this case is run by hand."
     }
   ]
 }

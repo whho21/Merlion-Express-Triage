@@ -33,14 +33,20 @@ Features: `triage` = `POST /api/complaints`, `POST /api/sessions/{id}/messages`,
 ### Live check against C's API (WSL/macOS)
 
 ```bash
-# terminal 1 — C's API on http://127.0.0.1:8000 (see backend/api_service/backend_API_setup.md)
-source .venv/bin/activate
-python -m uvicorn backend.api_service.app:app --host 127.0.0.1 --port 8000
+# once: seed MySQL (database/createdb_seed_sql_data.md) and place A's files (output/README.md)
+docker start capstone-mysql                      # if you use the Docker MySQL
+python -m scripts.check_sql_provider             # expect status=found
+# terminal 1 — C's API with the live SQL provider on http://127.0.0.1:8000
+python -m scripts.run_api_demo --provider sql    # first line must say "Live SQL provider"
 # terminal 2 — React in live mode; /api is proxied to port 8000 (same-origin, no CORS needed)
 npm --prefix frontend run dev:live
 ```
 
-With C's default provider, journeys that work end-to-end today: refusal, no-order clarification → reply, `503 DEPENDENCY_UNAVAILABLE` → Retry, and "Resume last session" after restarting the API. Ordinary order lookups return 503 until B's structured provider is wired.
+`GET http://127.0.0.1:8000/api/health` should report `"triage": true`. If the launcher prints "SQL provider unavailable … Falling back", it is serving synthetic data: stop it and fix MySQL first.
+
+Verified 18–19 Nov on real SQL: qualified order → partial with SQL and POD citations; shared order number → ambiguous → choose V2 → "No POD on file for this order in the supplied dataset."; follow-up in the same session; "Resume last session"; MySQL stopped → 503 → Retry. The cases are D-J01–J03 in `evals/developer_d_cases.json`.
+
+`./scripts/start.sh` starts the API with the default (unavailable) provider, and its `--frontend-mode live` stays blocked until weekly is implemented; use the two terminals above for live triage. The Resolution Guide card needs `output/unstructured/policy_chunks.jsonl` from `python -m backend.unstructured.ingest --data <selected-package-root>`, with the client's case-log workbook in `<selected-package-root>/tabular/` (for example `data/team2_merlion_express_package/tabular/` for the nested package, or `data/tabular/` when the package was unzipped straight into `data/`).
 
 ## What is in the UI
 
@@ -93,7 +99,7 @@ src/
 
 ## Known gaps / next steps
 
-1. Routes and `ComplaintResult` follow API catalog v0.9.1 (C confirmed 17 Nov). Weekly endpoints and B's live order lookup are pending on the backend.
+1. Routes and `ComplaintResult` follow API catalog v0.9.1 (C confirmed 17 Nov). Live order lookup works through C's SQL provider; weekly aggregates and the recommendation step (TOOL-12/13) are pending on the backend.
 2. Swap hash routing for `react-router` (Lesson 2.8) and plain validation for Yup (Lesson 2.11) if the team agrees to add those dependencies.
 3. Add Vitest + React Testing Library checks for the triage reducer and journey states (Lesson 2.9).
 4. Add `weekly` to `VITE_API_FEATURES` in `.env.live` when C ships HTTP-04/05 and B's definitions are signed off.
