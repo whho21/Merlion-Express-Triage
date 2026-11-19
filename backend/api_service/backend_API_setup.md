@@ -7,10 +7,10 @@ Run setup from **`team2_merlion_express/`**, the folder containing `backend/`, `
 | Service | Local address | Current behaviour |
 |---|---|---|
 | MySQL | `127.0.0.1:3306` | Reuse an existing local server; otherwise start the MySQL 8 Compose service with its durable volume. First Docker startup may download the image. |
-| Python API | `http://127.0.0.1:8000` | Complaint submission, follow-up/candidate selection, SQLite recovery, `/api/health`, `/docs` and `/openapi.json`. B's live structured provider remains pending. |
+| Python API | `http://127.0.0.1:8000` | Complaint submission, follow-up/candidate selection, SQLite recovery, `/api/health`, `/docs` and `/openapi.json`. Live launcher mode connects the MySQL structured provider after checking seeded orders. |
 | React/Vite | `http://127.0.0.1:5173` | Existing complaint, weekly and explainer screens, using synthetic mock data by default. |
 
-`/api/health` reports `status: degraded`: sessions are implemented, while triage remains unavailable until B's structured provider is connected. Weekly reporting and semantic retrieval remain unavailable. Ordinary order submissions return `503 DEPENDENCY_UNAVAILABLE` with the default provider; no records are fabricated. SQLite persists sanitised workflow state under ignored `output/api/sessions.sqlite3` (override with `CAPSTONE_SESSION_DB`). Requests without an order reference can clarify, and prohibited requests can refuse, without a database/model call.
+`/api/health` reports `status: degraded` and per-feature readiness. The default API provider is unavailable; live launcher mode enables triage after a read-only seeded-orders check. Weekly reporting and semantic retrieval remain unavailable without their configured sources. Ordinary order submissions return `503 DEPENDENCY_UNAVAILABLE` with the default provider; no records are fabricated. SQLite persists sanitised workflow state under ignored `output/api/sessions.sqlite3` (override with `CAPSTONE_SESSION_DB`). Requests without an order reference can clarify, and prohibited requests can refuse, without a database/model call.
 
 ## 2. Install prerequisites once
 
@@ -129,6 +129,8 @@ When seeding from PowerShell, use the existing guide's **Command Prompt** import
 
 ### Database selection
 
+Live API database settings are read from the project-root `.env`, with exported environment variables taking precedence. Set `CAPSTONE_DB_USER` and `CAPSTONE_DB_PASSWORD` to your existing local MySQL login; the defaults `root` / `capstone` are for Docker Compose. Optional settings are `CAPSTONE_DB_HOST`, `CAPSTONE_DB_PORT` and `CAPSTONE_DB_NAME`. Keep credentials local. On a readiness failure, the launcher's `api.log` reports a safe diagnosis without printing credentials or raw database exceptions. Restart after changing configuration.
+
 Default `--mysql-mode auto` recognises a MySQL greeting on `127.0.0.1:3306` and reuses that server without Docker, credentials or MySQL command-line tools. This confirms server availability only; verify credentials, schema and row counts separately using the database setup guide. The server must be reachable from the environment running the launcher, including WSL when applicable.
 
 If no local server is found and port 3306 is free, startup checks Docker/Compose and starts the existing MySQL service. An occupied port that does not respond as MySQL blocks startup instead of launching another database over it. `--mysql-mode local` requires the existing server and never falls back to Docker; `--mysql-mode docker` explicitly chooses Compose.
@@ -157,7 +159,6 @@ Example output:
 [!] Frontend will display synthetic in-browser demo data.
 [x] MySQL responding
 [x] API process responding: http://127.0.0.1:8000/docs
-[!] API bootstrap only: complaint, weekly and session capabilities are not all ready.
 [x] Frontend responding: http://127.0.0.1:5173 (demo data)
 ```
 
@@ -174,11 +175,11 @@ Every startup checks the selected virtual environment, FastAPI/Pydantic/Uvicorn 
 | `--mysql-mode docker` | Explicitly use the configured Docker Compose MySQL service. |
 | `--skip-mysql` | Skip Docker/database management, useful for bootstrap API/UI work or an operator-managed database. Does not imply that an external database was validated. |
 | `--no-frontend` | Skip Node/Vite checks and frontend startup. |
-| `--api-port 8001` | Change the API port and the frontend's launch-time API base URL. |
+| `--api-port 8001` | Change the API port and the frontend's same-origin proxy target. |
 | `--frontend-port 5174` | Change the frontend port and the bootstrap's allowed browser origins. |
 | `--reload` | Development-only Uvicorn auto-reload for backend Python files. |
-| `--frontend-mode demo` | Default: force the existing synthetic mock UI; this is not the future per-feature demo/live behaviour. |
-| `--frontend-mode live` | Configure real API calls only when health reports triage, weekly and sessions ready. The current bootstrap blocks this mode and cleans up its API process. |
+| `--frontend-mode demo` | Default: use the synthetic mock UI. |
+| `--frontend-mode live` | Enable each ready real API flow: triage requires the seeded orders provider and sessions; weekly is independent. Stop frontend startup if no flow is ready. No synthetic fallback is used. |
 
 Example, with a separately managed database:
 
@@ -211,7 +212,7 @@ MySQL deliberately remains available. Stop it without deleting data with `docker
 | Docker check fails | Docker is needed only when no local MySQL is detected or Docker mode was chosen. Start local MySQL and rerun, or start Docker Desktop/check WSL integration. |
 | Port 3306 occupied | Auto mode reuses a responding MySQL server. If the greeting cannot be recognised, investigate that listener; startup does not kill it or start Docker over it. |
 | API/frontend port occupied | Stop the known prior service yourself or choose the port options above. |
-| API health works but triage returns 503 | Connect B's structured provider through `create_app`; the default provider explicitly reports unavailable. `/docs` exposes the implemented complaint/session routes. Weekly routes still return 404. |
+| Live triage unavailable or returns 503 | Launch with `--frontend-mode live`, check the MySQL server and seeded orders table, and set `CAPSTONE_DB_HOST`, `CAPSTONE_DB_PORT`, `CAPSTONE_DB_USER`, `CAPSTONE_DB_PASSWORD` and `CAPSTONE_DB_NAME` as needed. Restart after fixing readiness. The default API provider is unavailable. |
 | MySQL source-table warning | Follow the separate import guide and verify the counts. Case tables/views still require their planned migrations. |
 | Missing evidence warning | Prepare/distribute the approved local outputs using the ingestion guide; health/mock startup does not create evidence. |
 | Script blocked in PowerShell | Use the process-scoped setting above or invoke `start_services.py` directly with the environment's Python. |
@@ -232,8 +233,8 @@ python -m evals.complaint_api_starter
 
 In PowerShell use `.\.venv\Scripts\python.exe` in place of `python` if the environment is not activated. Existing ingestion checks remain available separately: `python -m unittest discover -s backend/unstructured/tests -t .`.
 
-The complaint/session increment implements HTTP-01–03 and health from the [API catalog](../../docs/02-Design/api-catalog_v0.9.1.md). Live structured lookup, full rate/policy assessment, answer-model orchestration and weekly reporting remain pending. Existing extraction behaviour is unchanged. See the [implementation handoff](../../docs/03-Handoffs/John_2026-11-17-complaint-session-api.md) for the provider contract, decisions and actual verification results.
+The complaint/session increment implements HTTP-01–03 and health from the [API catalog](../../docs/02-Design/api-catalog_v0.9.1.md). Live structured lookup is available through the launcher after its seeded-orders check; full rate/policy assessment, answer-model orchestration and weekly reporting remain pending. Existing extraction behaviour is unchanged. See the [implementation handoff](../../docs/03-Handoffs/John_2026-11-17-complaint-session-api.md) for the provider contract, decisions and actual verification results.
 
-Validation on macOS: focused API/launcher tests and isolated real Uvicorn/Vite startup, prerequisite checks, occupied-port rejection, Ctrl+C cleanup, live-mode blocking and development-reload cleanup passed. Native PowerShell/WSL execution and a real Docker/MySQL startup were not run here; database start/probe logic was checked with controlled test doubles.
+Validation on macOS: focused API/launcher tests and isolated real Uvicorn/Vite startup, prerequisite checks, occupied-port rejection, Ctrl+C cleanup, live-mode readiness gating and development-reload cleanup passed. Native PowerShell/WSL execution and a real Docker/MySQL startup were not run here; database start/probe logic was checked with controlled test doubles.
 
 References: [FastAPI server setup](https://fastapi.tiangolo.com/deployment/manually/), [Vite prerequisites](https://vite.dev/guide/), [Vite CLI/strict port](https://vite.dev/guide/cli.html).

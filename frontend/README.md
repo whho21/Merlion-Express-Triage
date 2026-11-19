@@ -46,7 +46,7 @@ npm --prefix frontend run dev:live
 
 Verified 18–19 Nov on real SQL: qualified order → partial with SQL and POD citations; shared order number → ambiguous → choose V2 → "No POD on file for this order in the supplied dataset."; follow-up in the same session; "Resume last session"; MySQL stopped → 503 → Retry. The cases are D-J01–J03 in `evals/developer_d_cases.json`.
 
-`./scripts/start.sh` starts the API with the default (unavailable) provider, and its `--frontend-mode live` stays blocked until weekly is implemented; use the two terminals above for live triage. The Resolution Guide card needs `output/unstructured/policy_chunks.jsonl` from `python -m backend.unstructured.ingest --data <selected-package-root>`, with the client's case-log workbook in `<selected-package-root>/tabular/` (for example `data/team2_merlion_express_package/tabular/` for the nested package, or `data/tabular/` when the package was unzipped straight into `data/`).
+`./scripts/start.sh` defaults to the synthetic demo. Use `./scripts/start.sh --frontend-mode live` to start the live API and UI together: triage is enabled when the seeded orders table and sessions are ready, while weekly is enabled independently when its source is ready. Unavailable features show **Not connected**, and startup stops if no flow is ready. Set `CAPSTONE_DB_*` in the launcher environment when needed; see the [setup guide](../backend/api_service/backend_API_setup.md). The Resolution Guide card needs `output/unstructured/policy_chunks.jsonl` from `python -m backend.unstructured.ingest --data <selected-package-root>`, with the client's case-log workbook in `<selected-package-root>/tabular/` (for example `data/team2_merlion_express_package/tabular/` for the nested package, or `data/tabular/` when the package was unzipped straight into `data/`).
 
 ## What is in the UI
 
@@ -64,7 +64,7 @@ In mock mode a **Demo scenario** picker on the triage page loads one synthetic e
 |---|---|---|
 | `VITE_USE_MOCK` | `true` | Profile. Parsed explicitly: only `true`/`false`; anything else warns and uses `true` |
 | `VITE_API_FEATURES` | empty | Comma list of features with real endpoints: `triage`, `weekly` |
-| `VITE_API_BASE_URL` | empty | Empty = same-origin `/api` (dev server proxies it). Or a full URL, e.g. `http://127.0.0.1:8000` (C's launcher sets this; CORS allows port 5173) |
+| `VITE_API_BASE_URL` | empty | Empty = same-origin `/api` (dev server proxies it). Or a full URL, e.g. `http://127.0.0.1:8000` (the launcher leaves this empty and configures the proxy) |
 | `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Where the dev/preview server forwards `/api` (only used when the base URL is empty) |
 
 Profiles live in `frontend/.env.demo` and `frontend/.env.live` (committed; non-secret values only; the root `.gitignore` allows exactly these two). Personal overrides go in `.env.demo.local` / `.env.live.local` (git-ignored). **Restart Vite or rebuild after changing any `VITE_` value.**
