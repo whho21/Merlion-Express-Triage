@@ -92,13 +92,48 @@ Zones are the five ops zones (North, North-East, East, Central, West) plus `Unkn
 4. B: confirm weekly definitions (week boundary SGT Mon–Sun by date opened; duplicate rule; compliments excluded; zone from address).
 5. B: which `guide_gaps` checks are feasible by 23–24 Nov (e.g. refund > $50 without PN approval; refunded claimed COD figure)?
 
-## 5. C responses — contract decision, 17 Nov 2026 (SGT)
+## 5. C responses — contract decision, 17 Nov 2026 (SGT); B weekly update, 18 Nov 2026 (SGT)
 
 Checked against the implemented source (`backend/api_service/`), not just the documents. HTTP-01/02/03 and health are **agreed and frozen as proposed**; see the [complaint/session handoff](../03-Handoffs/John_2026-11-17-complaint-session-api.md) and the [TOOL-05 handoff](../03-Handoffs/John_2026-11-17-tool05-sql-provider.md).
 
 1. **§4.1 — paths and status handling: accepted as-is.** `POST /api/complaints`, `POST /api/sessions/{session_id}/messages`, `GET /api/sessions/{session_id}` and `GET /api/health` are implemented exactly as drafted, including the `email_text` body field, the six-value `status` enum and `Error{code, message, retryable}`. HTTP status for transport errors plus body `status` for domain outcome is confirmed; `HTTP 200 + status: failed` is allowed and must enter the error flow honouring `error.retryable`. **Weekly paths (§1 rows for HTTP-04/05) remain proposed, not frozen**, until B's definitions land.
 2. **§4.2 — display-ready evidence: accepted.** `evidence[].summary` and `facts: [label, value][]` arrive display-ready and are validated server-side before response; the UI never formats raw tool output. Known personal fields are withheld server-side; the UI does not unmask or re-mask (§2 rule 4 unchanged).
 3. **§4.3 — session ID in `localStorage`: accepted.** Recovery (`HTTP-03`) returns the identical saved result with a fresh `request_id` and `recovered: true`, verified against a real server stop/restart on 17 Nov. The browser keeps only the last session ID.
+
+4. **§4.4–4.5 — weekly contract: proposed by B, pending implementation and C publication.**
+
+   John (C), as captain and API/publishing owner, decides and verifies these implementation mechanics:
+
+   - loader validation, transaction/rollback behavior and reconciliation failures;
+   - raw/source, canonical-case and raw-to-canonical membership lineage;
+   - `transform_run_id`, active-published-run selection and historical snapshot publication;
+   - weekly SQL view definitions and reconciled row/complaint/duplicate counts;
+   - JSON fields and values for `Unknown`, unresolved dates and `not_checkable`;
+   - limitations, citation structure and display-ready limitation text for D.
+
+   B supplies reviewed cleaning/deduplication transformations and reconciled source data.
+   C owns publication, API exposure and source/run consistency.
+   D receives display-ready values and renders them without recalculating complaints,
+   duplicates, zones, dates or guide gaps.
+
+   Developer B's provisional counting contract is:
+
+   - **Week:** Monday-Sunday, `Asia/Singapore`, by resolved `Date Opened`.
+   - **Complaint:** one canonical complaint per approved case group. Follow-up calls or messages remain in the original case's Notes and do not create another complaint.
+   - **Source/duplicate counts:** preserve all 505 source rows and explicit raw-to-canonical lineage. Do not publish 500 as an approved canonical complaint count until deduplication rules are reviewed and reconciled.
+   - **Compliments:** exclude them from complaint, driver and zone totals.
+   - **Zone:** North, North-East, East, Central, West or `Unknown`. The reporting zone comes from the delivery-address town; it is not a postal district or rate-card price band.
+   - **Unknown attribution:** return `Unknown` for blank or unverified driver/zone values. Never infer or count an unknown as a zero.
+   - **Ambiguous dates:** preserve the original representation and unresolved status. Exclude ambiguous dates from an authoritative week until an interpretation is reviewed.
+
+   The initial guide-gap scope is evidence-supported checks for:
+
+   - refunds above S$50 with missing or non-PN approval;
+   - corporate accounts with 3+ complaints in a month requiring PN escalation;
+   - COD overcharge based on collected amount minus the applicable handling fee;
+   - late delivery compared with a verified promised date.
+
+   Unsupported or insufficient-evidence checks use `not_checkable`; they must not produce an inferred gap or policy recommendation.
 
 Deltas to record against the draft:
 
@@ -107,4 +142,7 @@ Deltas to record against the draft:
 - **Live data context:** candidates for HTTP-01/02 now resolve against live MySQL through C's TOOL-05 provider (11,499 shared v1/v2 order IDs make unqualified numbers ambiguous by design). Until D's per-feature demo/live profiles land, keep labelling per §7 of `api-catalog_v0.9.1.md` — demo profile may use fixtures; a configured live endpoint's responses must be labelled real.
 - **Error shape note:** body-level `error` is `null` on normal outcomes and non-null for `failed`; the catalog §3.2 HTTP mappings (422/404/409/503/504/500) are implemented.
 
-Weekly (§3): deferred to B — see §4.4–4.5. C will implement HTTP-04/05 to this shape once Jenn confirms the counting definitions.
+Weekly (§3): B's provisional counting contract is recorded in §5.4 above and remains pending
+implementation. C will expose HTTP-04/05 only after B publishes reconciled aggregates and
+John/C confirms the active source/run and response limitations. D will render the returned
+counts, unknowns and `not_checkable` states without recalculating them.
