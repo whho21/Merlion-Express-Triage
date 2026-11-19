@@ -265,7 +265,7 @@ implemented. Existing operational tables remain unchanged.
 ```mermaid
 erDiagram
     raw_case_log ||--o| clean_case_members : "source row"
-    clean_cases ||..|{ clean_case_members : "case membership"
+    clean_cases ||..|{ clean_case_members : "case_id FK"
     orders o|..o{ clean_cases : "logical order link"
     drivers o|..o{ clean_cases : "logical driver attribution"
     orders ||..o| deliveries : "logical join in supplied export"
@@ -353,6 +353,9 @@ erDiagram
     }
 ```
 
-The dashed lines are logical joins, not declared foreign keys. Identify an
-order using both `system_version` and `order_id`. Status and derived fields
-remain unresolved where evidence or an agreed rule is missing.
+Solid lines denote identifying relationships. Dashed lines denote
+non-identifying relationships or logical joins. Both references in
+`clean_case_members` are enforced foreign keys. Relationships to the preserved
+operational tables are logical joins validated in code; identify an order using
+both `system_version` and `order_id`. Status and derived fields remain
+unresolved where evidence or an agreed rule is missing.

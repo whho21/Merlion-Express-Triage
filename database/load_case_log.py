@@ -12,6 +12,26 @@ import mysql.connector
 import openpyxl
 
 
+EXPECTED_HEADERS = (
+    "Case No",
+    "Date Opened",
+    "Channel",
+    "Customer",
+    "Contact",
+    "Order Ref",
+    "Category",
+    "Zone",
+    "Driver",
+    "Resolution",
+    "Refund (S$)",
+    "Voucher (S$)",
+    "Handled By",
+    "Approved By",
+    "Date Closed",
+    "Notes",
+)
+
+
 def json_value(value):
     if isinstance(value, (datetime, date, time)):
         return {"value": value.isoformat(), "type": type(value).__name__}
@@ -38,6 +58,32 @@ def parse_args():
     return parser.parse_args()
 
 
+def validate_headers(headers):
+    if len(headers) != len(EXPECTED_HEADERS):
+        raise SystemExit(
+            f"Expected {len(EXPECTED_HEADERS)} columns, found {len(headers)}"
+        )
+
+    normalised = [
+        str(header).strip() if header is not None else ""
+        for header in headers
+    ]
+    if any(not header for header in normalised):
+        raise SystemExit("Blank workbook headers are not allowed")
+    if len(set(normalised)) != len(normalised):
+        raise SystemExit("Duplicate workbook headers are not allowed")
+    if tuple(normalised) != EXPECTED_HEADERS:
+        raise SystemExit(
+            "Unexpected Case Log headers. Expected: "
+            + ", ".join(EXPECTED_HEADERS)
+        )
+
+
+def validate_source_row_count(rows):
+    if len(rows) != 505:
+        raise SystemExit(f"Expected 505 source rows, found {len(rows)}")
+
+
 def main():
     args = parse_args()
     workbook_path = Path(args.workbook)
@@ -47,12 +93,14 @@ def main():
     source_hash = hashlib.sha256(workbook_path.read_bytes()).hexdigest()
     workbook = openpyxl.load_workbook(workbook_path, read_only=True, data_only=True)
     sheet = workbook["Case Log"]
-    headers = [cell.value for cell in next(
-        sheet.iter_rows(min_row=1, max_row=1)
-    )]
+    headers = [
+        cell.value
+        for cell in next(sheet.iter_rows(min_row=1, max_row=1))
+    ]
+    validate_headers(headers)
 
-    if len(headers) != 16:
-        raise SystemExit(f"Expected 16 columns, found {len(headers)}")
+    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    validate_source_row_count(rows)
 
     connection = mysql.connector.connect(
         host=args.host,
@@ -67,10 +115,13 @@ def main():
         cursor = connection.cursor()
         loaded = 0
 
-        for row_number, values in enumerate(
-            sheet.iter_rows(min_row=2, values_only=True),
-            start=2,
-        ):
+        for row_number, values in enumerate(rows, start=2):
+            if len(values) != len(headers):
+                connection.rollback()
+                raise SystemExit(
+                    f"Row {row_number} has {len(values)} cells; "
+                    f"expected {len(headers)}"
+                )
             raw_values = {
                 str(header): json_value(value)
                 for header, value in zip(headers, values)
@@ -112,6 +163,17 @@ def main():
             (source_hash, "Case Log"),
         )
         actual_count = cursor.fetchone()[0]
+        if loaded != 505:
+            connection.rollback()
+            raise SystemExit(
+                f"Expected 505 source rows, found {loaded}"
+            )
+        if actual_count != 505:
+            connection.rollback()
+            raise SystemExit(
+                f"Expected 505 matching database rows, found {actual_count}"
+            )
+
         connection.commit()
         cursor.close()
 
@@ -119,15 +181,6 @@ def main():
         print(f"SHA-256: {source_hash}")
         print(f"Source rows processed: {loaded}")
         print(f"raw_case_log row count: {actual_count}")
-
-        if loaded != 505:
-            raise SystemExit(
-                f"Expected 505 source rows, found {loaded}"
-            )
-        if actual_count != 505:
-            raise SystemExit(
-                f"Expected 505 matching database rows, found {actual_count}"
-            )
     finally:
         connection.close()
 

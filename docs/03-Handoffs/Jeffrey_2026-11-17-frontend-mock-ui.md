@@ -37,6 +37,14 @@
 ## Next Step
 
 - **John (C):** review the contract draft and answer §4; when the first API route runs, set `VITE_USE_MOCK=false` + `VITE_API_BASE_URL` and do one React → API call together (plan gate: 18 Nov thin flow).
-- **Jenn (B):** confirm weekly definitions and which guide-gap checks are feasible.
+- **Jenn (B):** weekly contract and guide-gap scope proposed to Jeffrey/D and John/C.
+  Waiting for client confirmation or reviewed team approval for:
+  - whether the 3 exact repeated-candidate groups should merge;
+  - the canonical complaint count: 505 source rows include 8 rows in 3 groups
+    with 5 extra copies, so 500 is only a candidate count;
+  - ambiguous `Date Opened` slash-date interpretation;
+  - July reporting-period scope;
+  - final address-town-to-operations-zone mapping authority.
+  No 500 canonical-count assumption or inferred zone/date is to be published.
 - **Wai Hong (E):** use `evals/developer_d_cases.json` as the D journey cases in the shared runner once C's API exists.
 - **Jeffrey (D):** run `npm run lint` and `npm run build` locally; fix anything found; then wire task 4 (real API) and draft the pitch storyline by 23 Nov.
