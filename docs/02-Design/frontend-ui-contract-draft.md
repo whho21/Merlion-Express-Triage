@@ -146,3 +146,43 @@ Weekly (§3): B's provisional counting contract is recorded in §5.4 above and r
 implementation. C will expose HTTP-04/05 only after B publishes reconciled aggregates and
 John/C confirms the active source/run and response limitations. D will render the returned
 counts, unknowns and `not_checkable` states without recalculating them.
+
+## 6. Client answers 19 Nov 2026 (SGT) — UI impact (D)
+
+Source: the client's reply to batch 2 (Q09–Q33), sent to the team by email on 19 Nov and logged in the client Q&A sheet. This section records what the UI must show. Items marked **proposed** are not agreed; C (API) and B (weekly) decide the fields.
+
+### 6.1 Triage screen
+
+| Q | Client answer (summary) | UI rule | Status |
+|---|---|---|---|
+| Q10 | System amount = what should be collected; slip = what the driver wrote. Mismatch → flag for CS. | Show both amounts side by side in the conflicts card with their citations; no refund figure from either amount. | UI ready (conflicts card); needs a real API `conflicts` entry to verify |
+| Q11 | Go with the records, but tell the agent the customer says otherwise. Address changes and customer photos → CS team. | Show the record as the fact and the customer's claim as a labelled claim; show "refer to CS" when the claim cannot be checked. | Depends on what C returns in `complaint.claims`/`limitations` (not yet seen on a real response); referral needs §6.3 |
+| Q12 | Only a "V1"/"V2" prefix identifies the system; "#" and "ORD" do not. Check order date, name and phone; if still unclear, ask the customer. | Candidate cards show created date (and any masked fields the API returns); clarification copy says the agent should **confirm with the customer**, not guess. | Copy change in D's next code PR |
+| Q14 | Item value needs the customer's receipt; delivery fee = rate card + GST; a video counts as a photo. | Show "receipt required" as a missing-evidence limitation when the API returns it; no item value is inferred. | Rendered from API limitations |
+| Q16 | Flag any refund over $50 without approval; business customers known only by a quoted account number; count per calendar month. | Recommendation card shows the approval flag and approver when `approval_required` is true. | UI ready; verify when C ships TOOL-12/13 |
+| Q17, Q29 | Overdue in-transit parcels, and "delivered" with no POD where the customer says it never came → send to the CS team to trace straight away. | Show a "Refer to CS for trace" outcome with its reason; no Reject without POD. | **Gap:** not in the `recommendation.action` list — see §6.3 |
+| Q20 | A readable slip is right; a signature shows someone signed, not who. "Left outside" + signed → flag. | POD card keeps "signed ≠ recipient identity" wording; the flag appears as a conflict or limitation from the API. | UI ready; API wording verified on V1-20095 |
+| Q32 | Keep the customer's email unstored. | Recovery keeps the empty form and the privacy note. | ✅ Matches current UI (PR #19) |
+| Q33 | Link a repeat contact to the existing case when the customer quotes the case number or it is clearly the same complaint about the same order. | Show "linked to case …" when the API returns a link. | **Proposed** field — see §6.3 |
+
+### 6.2 Weekly screen
+
+| Q | Client answer (summary) | UI rule | Status |
+|---|---|---|---|
+| Q21, Q28 | Count clearly identical complaints once; keep all rows visible. The three exact groups count as one each. | Show complaints and rows logged as separate figures, with duplicates merged. | UI ready (`rows_logged`, `complaints`, `duplicates_merged`) |
+| Q23, Q24 | Dates are day-first; include July, by date opened. | No UI change; B/C apply the rules. Definitions panel shows the text C returns. | Rendered from `definitions` |
+| Q26 | No zone from the address → use the agent's zone from the log and show that it came from the log; otherwise Unknown. | Mark log-derived zones (e.g. "from case log") next to the zone figures. | **Proposed** field — see §6.3 |
+| Q30 | Show both the number of complaints and complaints per 100 deliveries where totals exist. | Add a rate next to counts in the zone and driver views; "—" when the API returns null. | **Proposed** field — see §6.3; UI work for D |
+| Q31 | Show confirmed guide gaps, and the ones still to check as a separate number. | Two KPI tiles: confirmed gaps and to-check (B's `not_checkable` scope). | **Proposed** field — see §6.3; UI work for D |
+
+### 6.3 Proposed additions for C/B (not agreed)
+
+| Proposal | For | Purpose |
+|---|---|---|
+| `recommendation.action` value `Refer to CS` (descriptive only; no execution), with the reason in `rationale` | C | Q17, Q29 trace referrals; Q11 unverifiable claims |
+| Optional `linked_case: {case_no, reason}` on `ComplaintResult` | C | Q33 repeat contacts |
+| `by_zone[].per_100_deliveries` and `by_driver[].per_100_deliveries`, nullable | B/C | Q30 rates |
+| `totals.guide_gaps_confirmed` and `totals.guide_gaps_to_check`, nullable (replacing or alongside `guide_gaps`) | B/C | Q31 separate totals |
+| `totals.zone_from_log` (count), or `by_zone[].from_log` | B/C | Q26 provenance marker |
+
+D renders whatever C publishes and does not recalculate counts, rates, gaps, dates or zones (§5.4).
