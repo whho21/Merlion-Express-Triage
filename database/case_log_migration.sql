@@ -70,3 +70,28 @@ CREATE TABLE IF NOT EXISTS clean_case_members (
     CONSTRAINT fk_case_members_case
         FOREIGN KEY (case_id) REFERENCES clean_cases (case_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE OR REPLACE VIEW view_weekly_complaints_by_driver AS
+SELECT
+    DATE_SUB(c.opened_on, INTERVAL WEEKDAY(c.opened_on) DAY) AS week_start,
+    COALESCE(NULLIF(TRIM(d.driver_code), ''), 'Unknown') AS driver_code,
+    COUNT(*) AS complaints
+FROM clean_cases c
+LEFT JOIN drivers d ON d.driver_id = c.driver_id
+WHERE c.opened_on IS NOT NULL
+  AND LOWER(COALESCE(c.category, '')) NOT LIKE '%compliment%'
+GROUP BY
+    DATE_SUB(c.opened_on, INTERVAL WEEKDAY(c.opened_on) DAY),
+    COALESCE(NULLIF(TRIM(d.driver_code), ''), 'Unknown');
+
+CREATE OR REPLACE VIEW view_weekly_complaints_by_zone AS
+SELECT
+    DATE_SUB(opened_on, INTERVAL WEEKDAY(opened_on) DAY) AS week_start,
+    COALESCE(NULLIF(TRIM(reporting_zone), ''), 'Unknown') AS reporting_zone,
+    COUNT(*) AS complaints
+FROM clean_cases
+WHERE opened_on IS NOT NULL
+  AND LOWER(COALESCE(category, '')) NOT LIKE '%compliment%'
+GROUP BY
+    DATE_SUB(opened_on, INTERVAL WEEKDAY(opened_on) DAY),
+    COALESCE(NULLIF(TRIM(reporting_zone), ''), 'Unknown');
