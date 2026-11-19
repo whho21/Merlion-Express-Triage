@@ -220,4 +220,18 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
     return app
 
 
+def create_live_app():
+    """Enable structured lookup only after a read-only seeded-orders check."""
+    from .sql_provider import MySqlProvider, SqlProviderError, readiness_issue
+
+    provider = MySqlProvider()
+    try:
+        provider.check_ready()
+    except SqlProviderError as exc:
+        # Do not expose credentials or database errors in logs or health output.
+        log.warning('Live database readiness: %s', readiness_issue(exc))
+        provider = UnavailableProvider()
+    return create_app(provider=provider)
+
+
 app = create_app()

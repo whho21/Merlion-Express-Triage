@@ -24,7 +24,7 @@ Honest limits (documented, not hidden):
 - Contact/case-log cross references (TOOL-05 contact_context) are not used as
   automatic matches; that evidence stays out until B reviews it.
 
-Configuration (all optional, env overrides):
+Configuration (all optional; environment overrides the project-root .env):
     CAPSTONE_DB_HOST (127.0.0.1), CAPSTONE_DB_PORT (3306),
     CAPSTONE_DB_USER (root), CAPSTONE_DB_PASSWORD (capstone),
     CAPSTONE_DB_NAME (merlion_express)
@@ -36,8 +36,10 @@ from __future__ import annotations
 import hashlib
 import os
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from backend.unstructured.llm import read_dotenv
 from .service import order_references
 
 REPORT_ZONE = ZoneInfo('Asia/Singapore')
@@ -49,13 +51,39 @@ class SqlProviderError(RuntimeError):
 
 
 def _config():
+    # Match server-side model settings: this checkout only, with exported values
+    # taking precedence (including an explicitly empty local MySQL password).
+    values = read_dotenv(Path(__file__).resolve().parents[2] / '.env')
+    def pick(name, default):
+        return os.environ.get(name, values.get(name, default))
+
     return {
-        'host': os.environ.get('CAPSTONE_DB_HOST', '127.0.0.1'),
-        'port': int(os.environ.get('CAPSTONE_DB_PORT', '3306')),
-        'user': os.environ.get('CAPSTONE_DB_USER', 'root'),
-        'password': os.environ.get('CAPSTONE_DB_PASSWORD', 'capstone'),
-        'database': os.environ.get('CAPSTONE_DB_NAME', 'merlion_express'),
+        'host': pick('CAPSTONE_DB_HOST', '127.0.0.1'),
+        'port': int(pick('CAPSTONE_DB_PORT', '3306')),
+        'user': pick('CAPSTONE_DB_USER', 'root'),
+        'password': pick('CAPSTONE_DB_PASSWORD', 'capstone'),
+        'database': pick('CAPSTONE_DB_NAME', 'merlion_express'),
     }
+
+
+def readiness_issue(exc):
+    """Translate driver error codes into fixed, credential-free diagnostics."""
+    messages = {
+        1045: 'MySQL authentication failed; set CAPSTONE_DB_USER and CAPSTONE_DB_PASSWORD in the project .env or environment.',
+        1044: 'MySQL database access denied; check grants for CAPSTONE_DB_USER.',
+        1049: 'MySQL database missing; check CAPSTONE_DB_NAME and database/createdb_seed_sql_data.md.',
+        1146: 'MySQL source table missing; follow database/createdb_seed_sql_data.md.',
+        1054: 'MySQL orders schema is incompatible; check the seeded source columns.',
+        1142: 'MySQL SELECT access denied; check read grants for CAPSTONE_DB_USER.',
+        2003: 'MySQL connection failed; check CAPSTONE_DB_HOST and CAPSTONE_DB_PORT.',
+    }
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if getattr(exc, 'errno', None) in messages:
+            return messages[exc.errno]
+        exc = exc.__cause__
+    return 'Seeded orders are unavailable; check database configuration, schema and seed data.'
 
 
 def _connect():
@@ -81,6 +109,19 @@ class MySqlProvider:
     def __init__(self, connection_factory=_connect, today=None):
         self._connection_factory = connection_factory
         self._today = today or (lambda: datetime.now(REPORT_ZONE).date())
+
+    def check_ready(self):
+        """Verify read access, required columns and at least one seeded order."""
+        try:
+            with self._cursor() as cursor:
+                self._fingerprint(cursor)
+                cursor.execute(
+                    'SELECT system_version, order_id, order_date, promised_date, status'
+                    ' FROM orders LIMIT 1')
+                if cursor.fetchone() is None:
+                    raise SqlProviderError('orders table has no seeded rows')
+        except Exception as exc:
+            raise SqlProviderError('seeded orders are unavailable') from exc
 
     # -- provider contract -------------------------------------------------
     def resolve(self, text):
