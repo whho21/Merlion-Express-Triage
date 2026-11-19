@@ -47,13 +47,13 @@ Setup gaps on D's side:
 5. **Resolution Guide card.** It showed "Failed — cached source could not be verified" because `output/unstructured/policy_chunks.jsonl` was missing. The client's case-log workbook is not in the package zip (`tabular/` is empty). Fix: put the workbook in `<selected-package-root>/tabular/` and run `python -m backend.unstructured.ingest --data <selected-package-root>` (on D's laptop the package is unzipped straight into `data/`, so `data/tabular/` and `--data data`). C's sql cases C-HTTP01-10/12/13 expect `policy: found`. `build_index` is not needed for this card; it defaults to local, free embeddings, and paid API embeddings need an explicit configuration override.
 6. **Weekly.** It stays **Not connected** in live builds. Waiting on B's aggregates/definitions (PR #21 review: canonical 505 vs 500 rows pending Q27–Q28) and C's weekly source.
 
-Client questions (drafts in `client_qa_v02.xlsx`, not yet sent): Q12 (order identity), Q13 (outcome names, incl. "Apology only") and Q16 (approval flag) change what the UI shows. Before sending, Q09 still contains an internal drafting note in the question cell, and Q09–Q28 have "Drafted" dates of 2028–2036.
+Client questions: the client answered batch 2 (Q09–Q33) on 19 Nov, including D's Q32 (keep the email unstored, which matches the UI) and Q33 (link repeat contacts to the existing case). The UI impact and proposed fields for C/B are in [contract §6](../02-Design/frontend-ui-contract-draft.md); the main gaps are a "Refer to CS" outcome (Q17, Q29) and the weekly rate, guide-gap and zone-provenance fields (Q26, Q30, Q31).
 
 ## Next Step
 | S/N | Name | Task |
 | --: | --- | --- |
-| 1 | John Phang (C) | Decide on findings 1–3; confirm whether the UI should read `/api/health` for per-feature readiness |
+| 1 | John Phang (C) | Decide on findings 1–3; confirm whether the UI should read `/api/health` for per-feature readiness; decide the contract §6.3 proposals ("Refer to CS" action, linked case) |
 | 2 | John Phang (C) | Share the case-log workbook privately (not Git/Discord) so D and E can run `ingest` |
 | 3 | Ho Wai Hong (E) | Fold D-J01/D-J02 API steps into the shared runner (sql-gated); D-J03 needs a fault switch or stays manual |
-| 4 | Jenn Fang (B) / John Phang (C) | Tell D when HTTP-04/05 return real or fixture weeks, so `weekly` can be added to `frontend/.env.live` and re-verified |
-| 5 | Jeffrey Kong (D) | Re-run D-J02 after `ingest` (expect guide `found`, ≥4 citations); draft the pitch storyline by 23 Nov |
+| 4 | Jenn Fang (B) / John Phang (C) | Tell D when HTTP-04/05 return real or fixture weeks, so `weekly` can be added to `frontend/.env.live` and re-verified; confirm the weekly fields for Q26, Q30 and Q31 (contract §6.3) |
+| 5 | Jeffrey Kong (D) | Re-run D-J02 after `ingest` (expect guide `found`, ≥4 citations); change the clarification copy for Q12; build the weekly rate, gap and provenance views once the fields are agreed; draft the pitch storyline by 23 Nov |

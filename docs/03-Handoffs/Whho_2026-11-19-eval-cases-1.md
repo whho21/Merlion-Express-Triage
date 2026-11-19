@@ -80,3 +80,9 @@ The interim runner supports the supplied schema, synthetic/SQL routing, truthful
 | 1 | Dev E/Wai Hong | MySQL preflight requirement is not literally implemented: the runner checks MySqlProvider().resolve('') instead of invoking python -m scripts.check_sql_provider |
 | 2 | Dev E/Wai Hong | Verify "recover" action is handled by a fallback else branch, rather than an explicit elif action == 'recover'. It works for the current schema, but explicit handling would make invalid action names fail clearly instead of silently becoming a recovery GET. |
 | 3 | Dev C/John | MySQL database seeding. |
+
+## D response — 19 Nov 2026 (SGT)
+
+- **Baseline confirmed on D's laptop (19 Nov, 22:10):** drivers 40, orders 25,833, deliveries 24,802; GPS records 60,000, emails 90, POD images 80; `python -m scripts.check_sql_provider` → `status=found`, `source_version=orders-74167e6625448fd3`. Setup: existing Docker MySQL container (`capstone-mysql`, mysql:8), SQL loaded with `docker exec`.
+- **D journey cases for the shared runner:** `evals/developer_d_cases.json` (PR [#23](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/23)) uses C's step/expect schema. D-J01 and D-J02 need the seeded MySQL; D-J03 needs MySQL stopped during step 1, so it stays manual until the runner has a fault switch.
+- **Known local gap:** without `policy_chunks.jsonl` (case-log workbook + `ingest`), D-J02's `policy: found` and `citations_min: 4` will fail; this is a setup gap, not an API defect.

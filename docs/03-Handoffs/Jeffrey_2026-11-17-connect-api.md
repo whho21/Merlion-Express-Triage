@@ -34,10 +34,10 @@ C's launcher (`scripts/start_services.py`) is unchanged. Its demo mode sets `VIT
 
 ## Remaining
 
-- Weekly stays **Not connected** in live builds until C ships HTTP-04/05; then add `weekly` to `.env.live`.
+- Weekly stays **Not connected** in live builds until C publishes HTTP-04/05 with B's reconciled aggregates; then add `weekly` to `.env.live`. The client's 19 Nov answers add rate, guide-gap and zone-provenance fields (contract §6.2).
 - Per-feature readiness is configured per build; reading `GET /api/health` features is a possible follow-up.
 - POST de-duplication after a timeout is not implemented on either side; the UI retries only on the user's click.
-- E: `evals/developer_d_cases.json` expectations still need B/C verification against real data.
+- E: `evals/developer_d_cases.json` was rewritten with real-SQL inputs and verified in the browser on 18–19 Nov (PR #23); E folds the API steps into the shared runner.
 
 ## Next Step
 
