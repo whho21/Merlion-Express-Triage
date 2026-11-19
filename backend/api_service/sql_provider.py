@@ -196,11 +196,12 @@ class MySqlProvider:
         return rows
 
     def _candidate(self, row):
-        system_version, order_id, order_date, _promised, status = row
+        system_version, order_id, order_date, promised_date, status = row
         identity = {'system_version': system_version, 'order_id': int(order_id)}
         return {
             **identity,
             'created': order_date.isoformat() if hasattr(order_date, 'isoformat') else str(order_date),
+            'promised_date': (promised_date.isoformat() if hasattr(promised_date, 'isoformat') else str(promised_date)) if promised_date is not None else None,
             'status': status,
             'citation': {
                 'type': 'sql',

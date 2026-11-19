@@ -55,6 +55,7 @@ class Citation(BaseModel):
 
 class Candidate(Identity):
     created: str
+    promised_date: str | None = Field(default=None, exclude=True)
     status: str | None = None
     zone: str | None = None
     postal_code: str | None = None
