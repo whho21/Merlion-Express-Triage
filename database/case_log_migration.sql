@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS clean_cases (
     voucher_amount DECIMAL(13, 2) NULL,
     voucher_status VARCHAR(32) NULL,
     approval_status VARCHAR(32) NULL,
-    guide_gap_status VARCHAR(32) NULL,
+    guide_gap_status VARCHAR(64) NULL,
     review_flags JSON NULL,
 
     PRIMARY KEY (case_id),
@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS clean_cases (
     KEY ix_clean_cases_reporting_zone (reporting_zone),
     KEY ix_clean_cases_system_order (system_version, order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE clean_cases
+    MODIFY COLUMN guide_gap_status VARCHAR(64) NULL;
 
 CREATE TABLE IF NOT EXISTS clean_case_members (
     raw_case_id BIGINT UNSIGNED NOT NULL,

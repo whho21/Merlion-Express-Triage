@@ -129,7 +129,17 @@ def validate_source(raw):
                 continue
             n = len(citations) + 1
             citations.append(Citation(n=n, source_id=source['source_id'], type='sql', ref=source['ref'], locator=source['locator'], record_key=source['record_key']))
-            candidates.append(Candidate(system_version=version, order_id=number, created=item['created'], evidence_for='Eligible source record predates the complaint.', citations=[n]))
+            status = item.get('status')
+            if status is not None and not isinstance(status, str):
+                raise DependencyError()
+            candidates.append(Candidate(
+                system_version=version,
+                order_id=number,
+                created=item['created'],
+                status=status,
+                evidence_for='Eligible source record predates the complaint.',
+                citations=[n],
+            ))
         except (KeyError, TypeError, ValueError) as exc:
             raise DependencyError() from exc
     if raw['status'] == 'not_found' and records:
