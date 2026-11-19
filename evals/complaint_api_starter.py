@@ -12,11 +12,16 @@ from evals.complaint_api_fixture import SyntheticProvider
 
 def main():
     cases = json.loads(Path('evals/complaint_api_cases.json').read_text())
+    # Create a temporary directory to store session data for the test client
     with tempfile.TemporaryDirectory() as temp:
+        # Initialize the synthetic provider which will simulate the backend behavior for testing purposes
         provider = SyntheticProvider()
+        # Create the test client (from FastAPI) with the synthetic provider and temporary session database
         with TestClient(create_app(provider, str(Path(temp) / 'sessions.db'))) as client:
             for case in cases:
+                # Record the number of times the provider has been called before making the API request
                 before = provider.calls
+                # Make the API request to create a complaint based on the email text from the test case
                 response = client.post('/api/complaints', json={'email_text': case['email_text']})
                 assert response.status_code == 200, case['name']
                 result = response.json()
