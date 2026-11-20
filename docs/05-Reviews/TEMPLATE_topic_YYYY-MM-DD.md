@@ -6,7 +6,7 @@
     - developer 1 name
     - developer 2 name
 - **Topic**:
-- **PR / commit / document name**: items being reviewed 
+- **PR / commit / document name**: items being reviewed
 
 ## Scope
 

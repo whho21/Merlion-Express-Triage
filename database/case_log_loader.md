@@ -172,7 +172,7 @@ mysql -h 127.0.0.1 -u root -p merlion_express < database/case_log_migration.sql
 ```
 
 - Enter the password for mysql
-- check the view tables are created using the commands above. 
+- check the view tables are created using the commands above.
 
 ## Run load_clean_cases.py
 

@@ -153,6 +153,85 @@ class MySqlProvider:
                             [self._candidate(row) for row in rows],
                             version, received_date)
 
+    def delivery_history(self, system_version, order_id):
+        """Read latest delivery and stable driver evidence for one composite identity."""
+        if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
+            raise SqlProviderError('invalid delivery identity')
+
+        identity = {'system_version': system_version, 'order_id': order_id}
+        with self._cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT delivered_time, outcome, was_late, remarks, driver_id
+                FROM deliveries
+                WHERE system_version = %s AND order_id = %s
+                ORDER BY delivered_time DESC, delivery_id DESC
+                LIMIT 1
+                """,
+                (system_version, order_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return {
+                    'status': 'not_found',
+                    'delivery': None,
+                    'driver': None,
+                    'citations': [],
+                }
+
+            delivered_time, outcome, was_late, remarks, driver_id = row
+            delivery = {
+                'delivered_time': (
+                    delivered_time.isoformat()
+                    if hasattr(delivered_time, 'isoformat')
+                    else str(delivered_time)
+                ) if delivered_time is not None else None,
+                'outcome': outcome,
+                'was_late': bool(was_late) if was_late is not None else None,
+                'remarks': remarks,
+            }
+            citations = [{
+                'source_id': 'sql:deliveries',
+                'type': 'sql',
+                'ref': 'merlion_express.deliveries',
+                'locator': 'system_version/order_id/latest',
+                'record_key': identity,
+            }]
+
+            driver = None
+            if driver_id is not None:
+                cursor.execute(
+                    """
+                    SELECT driver_code
+                    FROM drivers
+                    WHERE driver_id = %s
+                    """,
+                    (driver_id,),
+                )
+                driver_row = cursor.fetchone()
+                if driver_row is not None:
+                    driver_code = driver_row[0]
+                    driver = {
+                        'driver_id': int(driver_id),
+                        'driver_code': driver_code,
+                    }
+                    citations.append({
+                        'source_id': 'sql:drivers',
+                        'type': 'sql',
+                        'ref': 'merlion_express.drivers',
+                        'locator': 'driver_id',
+                        'record_key': {'driver_id': int(driver_id)},
+                    })
+                else:
+                    driver = {'driver_id': int(driver_id), 'driver_code': None}
+
+            return {
+                'status': 'found',
+                'delivery': delivery,
+                'driver': driver,
+                'citations': citations,
+            }
+
     # -- internals ----------------------------------------------------------
     def _cursor(self):
         try:

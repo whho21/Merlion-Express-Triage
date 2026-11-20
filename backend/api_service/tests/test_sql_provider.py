@@ -1,7 +1,7 @@
 """Unit tests for the TOOL-05 MySQL provider (fake connection, no live DB)."""
 import unittest
 import os
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 
 from backend.api_service.sql_provider import MySqlProvider, SqlProviderError, _config, readiness_issue
@@ -181,12 +181,76 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(batch, raw['source_version'])
         self.assertEqual(received, '2026-11-17')
         self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0].status, 'DELIVERED')
         self.assertEqual(candidates[0].citations, [1])
         self.assertEqual(candidates[0].promised_date, '2026-01-12')
 
     def test_null_promised_date(self):
         provider, _ = provider_with([(1, '123'), [('v1', 20095, date(2026, 1, 10), None, 'OPEN')]])
         self.assertIsNone(provider.resolve('order V1-20095')['candidates'][0]['promised_date'])
+
+
+class DeliveryHistoryTests(unittest.TestCase):
+    def test_delivery_and_driver_citations(self):
+        provider, cursor = provider_with([
+            (
+                datetime(2026, 3, 3, 16, 16),
+                'DELIVERED',
+                1,
+                'left outside',
+                6,
+            ),
+            ('DRV006',),
+        ])
+        result = provider.delivery_history('v1', 20095)
+
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual(result['delivery']['outcome'], 'DELIVERED')
+        self.assertEqual(result['delivery']['remarks'], 'left outside')
+        self.assertEqual(result['driver']['driver_code'], 'DRV006')
+        self.assertEqual(
+            [citation['source_id'] for citation in result['citations']],
+            ['sql:deliveries', 'sql:drivers'],
+        )
+        self.assertEqual(
+            result['citations'][0]['record_key'],
+            {'system_version': 'v1', 'order_id': 20095},
+        )
+
+    def test_missing_delivery_is_explicit(self):
+        provider, _ = provider_with([None])
+        result = provider.delivery_history('v2', 20095)
+
+        self.assertEqual(result['status'], 'not_found')
+        self.assertIsNone(result['delivery'])
+        self.assertIsNone(result['driver'])
+        self.assertEqual(result['citations'], [])
+
+    def test_invalid_identity_is_rejected(self):
+        provider, _ = provider_with([])
+        with self.assertRaises(SqlProviderError):
+            provider.delivery_history('v3', 20095)
+
+    def test_missing_driver_code_is_explicit(self):
+        provider, cursor = provider_with([
+            (
+                datetime(2026, 3, 3, 16, 16),
+                'DELIVERED',
+                1,
+                'left outside',
+                999,
+            ),
+            None,
+        ])
+        result = provider.delivery_history('v1', 20095)
+
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual(result['driver']['driver_id'], 999)
+        self.assertIsNone(result['driver']['driver_code'])
+        self.assertEqual(
+            [citation['source_id'] for citation in result['citations']],
+            ['sql:deliveries'],
+        )
 
 
 class RevalidateTests(unittest.TestCase):

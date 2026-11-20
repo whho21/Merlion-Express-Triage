@@ -50,7 +50,7 @@ def parse_args():
         "--workbook",
         default="data/tabular/CS_case_log_Oct25-Jun26.xlsx",
     )
-    parser.add_argument("--database", default="scratch_merlion")
+    parser.add_argument("--database", default="merlion_express")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3306)
     parser.add_argument("--user", default="root")

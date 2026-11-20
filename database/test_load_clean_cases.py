@@ -3,9 +3,11 @@ from datetime import date
 from decimal import Decimal
 
 from load_clean_cases import (
+    classify_guide_gap,
     normalized_zone,
     parse_ambiguous_date,
     parse_decimal,
+    parse_order_reference,
 )
 
 
@@ -78,6 +80,70 @@ class NormalizedZoneTests(unittest.TestCase):
         zone, status = normalized_zone("Sentosa")
         self.assertIsNone(zone)
         self.assertEqual(status, "unrecognized")
+
+
+class ParseOrderReferenceTests(unittest.TestCase):
+    def test_explicit_v1_is_resolved_as_hint(self):
+        system_version, order_id, status = parse_order_reference("V1-24709")
+        self.assertEqual(system_version, "v1")
+        self.assertEqual(order_id, 24709)
+        self.assertEqual(status, "explicit")
+
+    def test_ord_prefixed_number_is_bare_candidate(self):
+        system_version, order_id, status = parse_order_reference("ORD20621")
+        self.assertIsNone(system_version)
+        self.assertEqual(order_id, 20621)
+        self.assertEqual(status, "bare")
+
+    def test_hash_prefixed_number_is_bare_candidate(self):
+        system_version, order_id, status = parse_order_reference("#20757")
+        self.assertIsNone(system_version)
+        self.assertEqual(order_id, 20757)
+        self.assertEqual(status, "bare")
+
+    def test_missing_reference_is_missing(self):
+        system_version, order_id, status = parse_order_reference(None)
+        self.assertIsNone(system_version)
+        self.assertIsNone(order_id)
+        self.assertEqual(status, "missing")
+
+
+class GuideGapTests(unittest.TestCase):
+    def test_refund_over_50_needs_pn(self):
+        status = classify_guide_gap(
+            Decimal("60.00"),
+            "NOT_RECORDED",
+            "Lost parcel",
+            None,
+        )
+        self.assertEqual(status, "refund_over_50_no_pn")
+
+    def test_refund_over_50_with_pn_is_approved(self):
+        status = classify_guide_gap(
+            Decimal("60.00"),
+            "PN_APPROVED",
+            "Lost parcel",
+            None,
+        )
+        self.assertEqual(status, "refund_over_50_approved")
+
+    def test_cod_is_not_assessed_when_claimed_values_are_missing(self):
+        status = classify_guide_gap(
+            None,
+            "NOT_RECORDED",
+            "COD overcharge",
+            None,
+        )
+        self.assertEqual(status, "cod_not_assessed")
+
+    def test_corporate_account_is_not_assessed_for_monthly_count(self):
+        status = classify_guide_gap(
+            None,
+            "NOT_RECORDED",
+            "Late delivery",
+            "account MERL-C-0042",
+        )
+        self.assertEqual(status, "corporate_not_assessed")
 
 
 if __name__ == "__main__":

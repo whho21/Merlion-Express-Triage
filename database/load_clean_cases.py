@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -12,12 +13,18 @@ import mysql.connector
 
 DEFAULT_RULE_VERSION = "case-clean-v0.1"
 
+ORDER_REF_RE = re.compile(
+    r"(?i)(?:^|[^A-Za-z0-9])(?:V([12])[- ]?)?([0-9]{3,6})(?:$|[^0-9])"
+)
+DRIVER_RE = re.compile(r"\bDRV\d{3}\b", re.I)
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Create provisional clean_cases and clean_case_members."
     )
-    parser.add_argument("--database", default="scratch_merlion")
+    parser.add_argument("--database", default="merlion_express")
+    parser.add_argument("--source-database", default="merlion_express")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3306)
     parser.add_argument("--user", default="root")
@@ -119,6 +126,100 @@ def normalized_zone(value):
     return aliases[text], "parsed"
 
 
+def parse_order_reference(value):
+    if value is None:
+        return None, None, "missing"
+    text = str(value).strip()
+    if not text:
+        return None, None, "missing"
+
+    explicit = re.search(r"\bV([12])(?:[- ])?([0-9]{3,6})\b", text, re.I)
+    if explicit:
+        return f"v{explicit.group(1)}", int(explicit.group(2)), "explicit"
+
+    bare = re.search(
+        r"(?:ORD\s*|[#\s-])?([0-9]{3,6})(?:$|[^0-9])",
+        text,
+        re.I,
+    )
+    if bare:
+        return None, int(bare.group(1)), "bare"
+
+    return None, None, "unparsed"
+
+
+def resolved_order(cursor, text):
+    system_version, order_id, source_status = parse_order_reference(text)
+    if order_id is None:
+        return None, None, source_status
+
+    if system_version is not None:
+        cursor.execute(
+            """
+            SELECT system_version, order_id
+            FROM orders
+            WHERE system_version = %s AND order_id = %s
+            """,
+            (system_version, order_id),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None, None, "not_found"
+        return row["system_version"], int(row["order_id"]), "resolved_explicit"
+
+    cursor.execute(
+        """
+        SELECT system_version, order_id
+        FROM orders
+        WHERE order_id = %s
+        ORDER BY system_version
+        """,
+        (order_id,),
+    )
+    rows = cursor.fetchall()
+    if len(rows) == 1:
+        return rows[0]["system_version"], int(rows[0]["order_id"]), "resolved_unique"
+    if len(rows) > 1:
+        return None, order_id, "ambiguous"
+    return None, None, "not_found"
+
+
+def resolved_driver(cursor, value):
+    if value is None:
+        return None, "missing"
+    match = DRIVER_RE.search(str(value))
+    if match is None:
+        return None, "unrecognized"
+    driver_code = match.group(0).upper()
+    cursor.execute(
+        """
+        SELECT driver_id
+        FROM drivers
+        WHERE driver_code = %s
+        """,
+        (driver_code,),
+    )
+    row = cursor.fetchone()
+    if row is None:
+        return None, "not_found"
+    return int(row["driver_id"]), "resolved"
+
+
+def classify_guide_gap(refund_amount, approval_status, category, notes):
+    notes_text = str(notes or "")
+    if refund_amount is not None and refund_amount > Decimal("50.00"):
+        if approval_status == "PN_APPROVED":
+            return "refund_over_50_approved"
+        return "refund_over_50_no_pn"
+    if "COD" in str(category or "").upper():
+        return "cod_not_assessed"
+    if re.search(r"MERL-C-\d{4}", notes_text, re.I):
+        return "corporate_not_assessed"
+    if "LATE" in str(category or "").upper():
+        return "late_not_assessed"
+    return "not_assessed"
+
+
 def main():
     args = parse_args()
     connection = mysql.connector.connect(
@@ -129,9 +230,22 @@ def main():
         database=args.database,
         charset="utf8mb4",
     )
+    source_connection = None
+    if args.source_database != args.database:
+        source_connection = mysql.connector.connect(
+            host=args.host,
+            port=args.port,
+            user=args.user,
+            password=args.password,
+            database=args.source_database,
+            charset="utf8mb4",
+        )
+    else:
+        source_connection = connection
 
     try:
         cursor = connection.cursor(dictionary=True)
+        source_cursor = source_connection.cursor(dictionary=True)
 
         cursor.execute(
             """
@@ -185,9 +299,6 @@ def main():
                 f"Expected 5 extra duplicate copies, found {extra_copy_count}"
             )
 
-        cursor.execute("DELETE FROM clean_case_members")
-        cursor.execute("DELETE FROM clean_cases")
-
         mapped = 0
         canonical_ids = {}
 
@@ -207,12 +318,37 @@ def main():
             refund_value = raw_value("Refund (S$)")
             voucher_value = raw_value("Voucher (S$)")
             zone_value = raw_value("Zone")
+            order_value = raw_value("Order Ref")
+            driver_value = raw_value("Driver")
+            resolution_value = raw_value("Resolution")
+            approved_by = raw_value("Approved By")
+            notes_value = raw_value("Notes")
 
             opened_on, opened_status = parse_ambiguous_date(opened_value)
             closed_on, closed_status = parse_ambiguous_date(closed_value)
             refund_amount, refund_status = parse_decimal(refund_value)
             voucher_amount, voucher_status = parse_decimal(voucher_value)
             reporting_zone, zone_status = normalized_zone(zone_value)
+            system_version, order_id, order_status = resolved_order(
+                source_cursor, order_value
+            )
+            driver_id, driver_status = resolved_driver(source_cursor, driver_value)
+
+            approval_status = (
+                "PN_APPROVED"
+                if approved_by is not None
+                and str(approved_by).strip().upper() == "PN"
+                else "NOT_RECORDED"
+            )
+
+            category_value = raw_value("Category")
+            notes_text = str(notes_value or "")
+            guide_gap_status = classify_guide_gap(
+                refund_amount,
+                approval_status,
+                category_value,
+                notes_value,
+            )
 
             if not case_no:
                 case_no = None
@@ -223,47 +359,131 @@ def main():
             )
 
             if signature not in canonical_ids:
-                cursor.execute(
-                    """
-                    INSERT INTO clean_cases (
-                        case_no,
-                        opened_on,
-                        opened_date_status,
-                        closed_on,
-                        closed_date_status,
-                        category,
-                        reporting_zone,
-                        zone_status,
-                        refund_amount,
-                        refund_status,
-                        voucher_amount,
-                        voucher_status,
-                        review_flags
+                existing_case_id = None
+                if case_no is not None:
+                    cursor.execute(
+                        """
+                        SELECT case_id
+                        FROM clean_cases
+                        WHERE case_no = %s
+                        LIMIT 1
+                        """,
+                        (case_no,),
                     )
-                    VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s
-                    )
-                    """,
-                    (
-                        case_no,
-                        opened_on,
-                        opened_status,
-                        closed_on,
-                        closed_status,
-                        raw_value("Category"),
-                        reporting_zone,
-                        zone_status,
-                        refund_amount,
-                        refund_status,
-                        voucher_amount,
-                        voucher_status,
-                        json.dumps(
-                            {"rule_version": args.rule_version}
+                    existing = cursor.fetchone()
+                    if existing is not None:
+                        existing_case_id = existing["case_id"]
+
+                review_flags = json.dumps(
+                    {
+                        "rule_version": args.rule_version,
+                        "corporate_account": (
+                            re.search(
+                                r"MERL-C-\d{4}",
+                                notes_text,
+                                re.I,
+                            ).group(0).upper()
+                            if re.search(
+                                r"MERL-C-\d{4}",
+                                notes_text,
+                                re.I,
+                            )
+                            else None
                         ),
-                    ),
+                        "guide_gap_status": guide_gap_status,
+                    }
                 )
-                canonical_ids[signature] = cursor.lastrowid
+                values = (
+                    case_no,
+                    opened_on,
+                    opened_status,
+                    closed_on,
+                    closed_status,
+                    raw_value("Category"),
+                    raw_value("Category"),
+                    system_version,
+                    order_id,
+                    order_status,
+                    driver_id,
+                    driver_status,
+                    reporting_zone,
+                    zone_status,
+                    resolution_value,
+                    refund_amount,
+                    refund_status,
+                    voucher_amount,
+                    voucher_status,
+                    approval_status,
+                    guide_gap_status,
+                    review_flags,
+                )
+
+                if existing_case_id is not None:
+                    cursor.execute(
+                        """
+                        UPDATE clean_cases
+                        SET opened_on=%s,
+                            opened_date_status=%s,
+                            closed_on=%s,
+                            closed_date_status=%s,
+                            case_type=%s,
+                            category=%s,
+                            system_version=%s,
+                            order_id=%s,
+                            order_link_status=%s,
+                            driver_id=%s,
+                            driver_link_status=%s,
+                            reporting_zone=%s,
+                            zone_status=%s,
+                            historical_resolution=%s,
+                            refund_amount=%s,
+                            refund_status=%s,
+                            voucher_amount=%s,
+                            voucher_status=%s,
+                            approval_status=%s,
+                            guide_gap_status=%s,
+                            review_flags=%s
+                        WHERE case_id=%s
+                        """,
+                        values[1:] + (existing_case_id,),
+                    )
+                    canonical_ids[signature] = existing_case_id
+                else:
+                    cursor.execute(
+                        """
+                        INSERT INTO clean_cases (
+                            case_no,
+                            opened_on,
+                            opened_date_status,
+                            closed_on,
+                            closed_date_status,
+                            case_type,
+                            category,
+                            system_version,
+                            order_id,
+                            order_link_status,
+                            driver_id,
+                            driver_link_status,
+                            reporting_zone,
+                            zone_status,
+                            historical_resolution,
+                            refund_amount,
+                            refund_status,
+                            voucher_amount,
+                            voucher_status,
+                            approval_status,
+                            guide_gap_status,
+                            review_flags
+                        )
+                        VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s
+                        )
+                        """,
+                        values,
+                    )
+                    canonical_ids[signature] = cursor.lastrowid
 
             dedup_status = (
                 "canonical"
@@ -293,6 +513,13 @@ def main():
                     rule_version
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    case_id = VALUES(case_id),
+                    member_role = VALUES(member_role),
+                    dedup_status = VALUES(dedup_status),
+                    candidate_group_id = VALUES(candidate_group_id),
+                    dedup_reason = VALUES(dedup_reason),
+                    rule_version = VALUES(rule_version)
                 """,
                 (
                     raw["raw_case_id"],
@@ -332,6 +559,9 @@ def main():
 
         connection.commit()
         cursor.close()
+        source_cursor.close()
+        if source_connection is not connection:
+            source_connection.close()
 
         print(f"Rule version: {args.rule_version}")
         print(f"raw_case_log: {raw_count}")
@@ -341,6 +571,8 @@ def main():
 
     finally:
         connection.close()
+        if source_connection is not connection:
+            source_connection.close()
 
 
 if __name__ == "__main__":
