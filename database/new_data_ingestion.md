@@ -475,6 +475,15 @@ Load the cleaned canonical cases:
   --rule-version client-dedup-v1
 ```
 
+Populate reporting zones and delivery-backed driver IDs on the loaded cases.
+Repeat these steps after rerunning the clean loader, which recomputes attribution
+from the workbook.
+
+```bash
+.venv/bin/python database/populate_clean_zones.py --database merlion_express
+.venv/bin/python database/populate_clean_identity.py --database merlion_express
+```
+
 Verify:
 
 ```bash

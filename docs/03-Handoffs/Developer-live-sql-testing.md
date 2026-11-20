@@ -257,16 +257,12 @@ Defect if:
 
 ## 6. Weekly reporting test
 
-Current status:
+Start the app in live mode. The API enables Weekly Insights when it can read
+dated canonical cases and both reporting views. The weekly page uses the live
+API when the launcher enables that feature.
 
-- SQL views exist:
-  - `view_weekly_complaints_by_driver`
-  - `view_weekly_complaints_by_zone`
-- HTTP weekly source is not implemented as a live source.
-- UI weekly page remains unconnected until John/C publishes real data.
-
-Do not test live weekly claims until the API source is implemented.
-Before testing, verify:
+Follow the [case-log load and enrichment sequence](../../database/new_data_ingestion.md#6-revised-cs-case-workbook)
+before running the reconciliation checks. Verify the populated views:
 
 ```bash
 docker compose exec -T mysql mysql -uroot -pcapstone merlion_express -e "
@@ -276,15 +272,10 @@ SELECT * FROM view_weekly_complaints_by_driver LIMIT 20;
 "
 ```
 
-Developer B verification:
-
-- 500 canonical cases have an opened date.
-- Both zone and driver view totals reconcile to 500.
-- Unknown zones: 45.
-- Unknown drivers: 171.
-- Unreviewed amounts, approvals and guide gaps remain `null`/unpublished.
-- These values must not be presented as final weekly results until John/C
-  approves deduplication, period, zone and driver definitions.
+For the reviewed workbook after zone and driver enrichment, both views total
+500 complaints, with 5 unknown zones and 38 unknown drivers. Some known driver
+IDs come from the case log when delivery evidence is unavailable. Unreviewed
+amounts, approvals and guide gaps remain unpublished.
 
 ## 7. Defect report fields
 
