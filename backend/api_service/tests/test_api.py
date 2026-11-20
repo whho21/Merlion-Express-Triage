@@ -271,7 +271,7 @@ class ApiTests(unittest.TestCase):
         class Evidence:
             def __init__(self):
                 self.calls = 0
-            def gather(self, identity, category, start_n):
+            def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
                 self.calls += 1
                 return {'evidence':[{'key':'pod','title':'POD','status':'found','summary':'A scan exists.','facts':[],'citations':[start_n]}], 'citations':[{'n':start_n,'source_id':'image:synthetic','type':'image','ref':'data/synthetic.png','locator':'field:date','record_key':identity}], 'conflicts':[], 'limitations':[], 'source_versions':{'pod':'v1'}}
         evidence = Evidence()
@@ -322,7 +322,7 @@ class ApiTests(unittest.TestCase):
 
     def test_followup_answers_saved_card_and_refusal_clears_it(self):
         class Evidence:
-            def gather(self, identity, category, start_n):
+            def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
                 return {'evidence':[{'key':'pod','title':'POD','status':'not_found','summary':'No POD on file.','facts':[],'citations':[]}], 'citations':[], 'conflicts':[], 'limitations':[], 'source_versions':{}}
         client = TestClient(create_app(self.provider, str(Path(self.tmp.name)/'follow.db'), evidence_service=Evidence()))
         sid = client.post('/api/complaints', json={'email_text':'order 12345'}).json()['session_id']

@@ -354,6 +354,46 @@ class CaseCustomerTests(unittest.TestCase):
                     provider.case_customer(number)
 
 
+class CaseResolutionTests(unittest.TestCase):
+    def test_logged_cases_with_resolution(self):
+        import json
+        row = (json.dumps({'Case No': {'type': 'str', 'value': 'CS-2606-0467'},
+                           'Category': {'type': 'str', 'value': 'Wrong addr'},
+                           'Resolution': {'type': 'str', 'value': 'Re-deliver'},
+                           'Date Opened': {'type': 'datetime', 'value': '2026-06-19T00:00:00'},
+                           'Order Ref': {'type': 'str', 'value': '22574'}}),)
+        provider, cursor = provider_with([[row]])
+        result = provider.case_resolution(22574)
+        self.assertEqual(result['status'], 'found')
+        case = result['cases'][0]
+        self.assertEqual(case['case_no'], 'CS-2606-0467')
+        self.assertEqual(case['resolution'], 'Re-deliver')
+        self.assertEqual(case['opened_on'], '2026-06-19')
+        self.assertEqual(case['citation']['source_id'], 'sql:raw_case_log')
+        self.assertEqual(case['citation']['locator'], 'case:CS-2606-0467')
+        sql, params = cursor.executed[0]
+        self.assertEqual(params, ('22574',))
+
+    def test_no_logged_cases_is_explicit(self):
+        provider, _ = provider_with([[]])
+        self.assertEqual(provider.case_resolution(22574), {'status': 'not_found', 'cases': []})
+
+    def test_rows_without_resolution_are_skipped(self):
+        import json
+        row = (json.dumps({'Case No': {'type': 'str', 'value': 'CS-1'},
+                           'Resolution': {'type': 'null', 'value': None},
+                           'Customer': {'type': 'str', 'value': 'Private Name'}}),)
+        provider, _ = provider_with([[row]])
+        self.assertEqual(provider.case_resolution(22574), {'status': 'not_found', 'cases': []})
+
+    def test_invalid_identity_is_rejected(self):
+        provider, _ = provider_with([])
+        for number in [0, '22574']:
+            with self.subTest(number=number):
+                with self.assertRaises(SqlProviderError):
+                    provider.case_resolution(number)
+
+
 class CorporateHistoryTests(unittest.TestCase):
     def test_count_and_citation(self):
         provider, cursor = provider_with([(3,)])

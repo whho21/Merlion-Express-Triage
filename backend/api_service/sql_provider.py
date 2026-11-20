@@ -188,6 +188,53 @@ class MySqlProvider:
             return {'status': 'not_found', 'customers': []}
         return {'status': 'found', 'customers': sorted(names)}
 
+    def case_resolution(self, number):
+        """Return the client's logged complaint handling for one order number.
+
+        The client's staff may have resolved a case differently from the guide's
+        rule; the API shows that disagreement instead of hiding it (issue #46).
+        Case numbers, categories and resolutions are not personal data.
+        """
+        if type(number) is not int or number <= 0:
+            raise SqlProviderError('invalid case-log identity')
+        with self._cursor() as cursor:
+            cursor.execute(
+                "SELECT CAST(raw_values AS CHAR) FROM raw_case_log"
+                " WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_values, '$.\"Order Ref\".value')) = %s"
+                " ORDER BY raw_case_id",
+                (str(number),),
+            )
+            rows = cursor.fetchall()
+
+        def value(data, key):
+            entry = data.get(key)
+            raw = entry.get('value') if isinstance(entry, dict) else None
+            text = str(raw).strip() if isinstance(raw, (str, int, float)) and str(raw).strip() else None
+            if not text or text.lower() == 'null':
+                return None
+            return text
+
+        cases = []
+        for row in rows:
+            try:
+                data = json.loads(row[0])
+            except (ValueError, TypeError, IndexError):
+                continue
+            case_no, resolution = value(data, 'Case No'), value(data, 'Resolution')
+            if not resolution:
+                continue
+            opened = value(data, 'Date Opened')
+            cases.append({'case_no': case_no or 'unnumbered', 'category': value(data, 'Category'),
+                          'resolution': resolution,
+                          'opened_on': opened[:10] if opened and re.match(r'^\d{4}-\d{2}-\d{2}', opened) else None,
+                          'citation': {'type': 'sql', 'source_id': 'sql:raw_case_log',
+                                       'ref': 'merlion_express.raw_case_log',
+                                       'locator': f'case:{case_no}' if case_no else 'raw_case_log',
+                                       'record_key': {'case_no': case_no}}})
+        if not cases:
+            return {'status': 'not_found', 'cases': []}
+        return {'status': 'found', 'cases': cases}
+
     def corporate_history(self, account, month):
         """Count one account's logged complaints in a calendar month (client Q16/Q17)."""
         if not re.fullmatch(r'MERL-C-\d{4}', account, re.I) or not re.fullmatch(r'\d{4}-\d{2}', month):

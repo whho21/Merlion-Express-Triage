@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from backend.unstructured import emails, pod, policy, search, vector_index
+from backend.unstructured import conflicts, emails, pod, policy, search, vector_index
 from .service import request_trace, session_trace
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -145,10 +145,10 @@ class EvidenceService:
         # Keep A's lookup and identity rules; do not reuse another system's card.
         result = pod.find_pod(records, identity['system_version'], identity['order_id'])
         if result['status'] == 'not_found':
-            return self._card('pod', 'not_found', 'No POD on file for this order in the supplied dataset.'), []
+            return self._card('pod', 'not_found', 'No POD on file for this order in the supplied dataset.'), [], None
         record = result['data']
         if record.get('status') == 'failed' or record.get('extraction', {}).get('status') == 'failed':
-            return self._card('pod', 'failed', 'POD extraction failed; no usable observation is available.'), []
+            return self._card('pod', 'failed', 'POD extraction failed; no usable observation is available.'), [], None
         self._verify_source(record['image_ref'], manifest, versions)
         if (record['source_id'] != f"pod:{identity['system_version']}:{identity['order_id']}"
                 or record.get('image_sha256') != versions[record['image_ref']]):
@@ -175,7 +175,11 @@ class EvidenceService:
         summary = 'Cached POD observations are available; they do not establish recipient identity.'
         if record.get('flags'):
             summary += ' Extraction uncertainty or conflicting observations require review.'
-        return self._card('pod', status, summary, facts, [entry['n'] for entry in citations]), citations
+        card = self._card('pod', status, summary, facts, [entry['n'] for entry in citations])
+        # Internal allowlist signal only (like _late_apology); app.py pops it before persistence.
+        card['_pod_checks'] = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()
+                               if key in ('order', 'block', 'postal_code')}
+        return card, citations, record
 
     def _emails(self, identity, number, versions, category=None):
         # A number-only lookup cannot distinguish reused v1/v2 IDs. Require a
@@ -233,19 +237,23 @@ class EvidenceService:
         return self._card('emails', 'found', 'Related emails were verified for this order; their text is withheld.',
                           citations=[c['n'] for c in citations]), citations
 
-    def gather(self, identity, category=None, start_n=1):
+    def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
         if (identity.get('system_version') not in ('v1', 'v2') or
                 type(identity.get('order_id')) is not int or identity['order_id'] <= 0):
             raise ValueError('identity')
         identity = {key: identity[key] for key in ('system_version', 'order_id')}
         bundle = {'evidence': [], 'citations': [], 'limitations': [], 'conflicts': [], 'source_versions': {}}
         before = self._fingerprints()
+        pod_record = None
         for key, call in [('pod', lambda n: self._pod(identity, n, bundle['source_versions'])),
                           ('policy', lambda n: self._policy(category, n, bundle['source_versions'])),
                           ('emails', lambda n: self._emails(identity, n, bundle['source_versions'], category))]:
             started = time.monotonic()
             try:
-                card, citations = call(start_n + len(bundle['citations']))
+                outcome = call(start_n + len(bundle['citations']))
+                card, citations = outcome[0], outcome[1]
+                if key == 'pod':
+                    pod_record = outcome[2]
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 card, citations = self._card(key, 'failed', 'The cached source could not be verified.'), []
             bundle['evidence'].append(card)
@@ -253,6 +261,12 @@ class EvidenceService:
             log.info('request_id=%s session_id=%s tool=%s status=%s latency_ms=%d',
                      request_trace.get(), session_trace.get(), key, card['status'],
                      int((time.monotonic()-started)*1000))
+        # A's warnings (issue #46): the customer's claims vs the POD card vs the order record.
+        if pod_record and claims:
+            found = conflicts.find_conflicts(pod_record, claims, claim_locators=claim_locators, identity=identity)
+            items, cites = conflicts.number_conflicts(found, start_n=start_n + len(bundle['citations']))
+            bundle['conflicts'].extend(items)
+            bundle['citations'].extend(cites)
         changed = before != self._fingerprints()
         for ref, digest in bundle['source_versions'].items():
             try:
