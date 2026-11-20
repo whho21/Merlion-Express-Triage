@@ -61,8 +61,6 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(recovered['recovered'])
         self.assertNotEqual(recovered['request_id'], selected['request_id'])
         self.assertNotIn('Jane', Path(self.path).read_bytes().decode('latin1'))
-<<<<<<< HEAD
-=======
     def test_details_only_on_verified_order_and_recovery(self):
         class WithDetails(Provider):
             def resolve(self, text):
@@ -97,7 +95,6 @@ class ApiTests(unittest.TestCase):
         self.assertIsNone(order['customer'])
         self.assertIsNone(order['postal_code'])
         client.close()
->>>>>>> instructor/main
 
     def test_validation_refusal_and_unavailable(self):
         self.assertEqual(self.post('  ').status_code, 422)
