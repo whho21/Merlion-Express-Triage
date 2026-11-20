@@ -323,5 +323,64 @@ class RevalidateTests(unittest.TestCase):
             provider.revalidate('orders-abc', '2026-03-01', {'order_id': 'x'})
 
 
+def case_row(customer):
+    import json
+    return (json.dumps({'Customer': {'type': 'str', 'value': customer},
+                        'Order Ref': {'type': 'str', 'value': '24709'}}),)
+
+
+class CaseCustomerTests(unittest.TestCase):
+    def test_distinct_complaint_record_customers(self):
+        provider, cursor = provider_with([[case_row('Sim Yi Xuan'), case_row('Sim Yi Xuan')]])
+        result = provider.case_customer(24709)
+        self.assertEqual(result, {'status': 'found', 'customers': ['Sim Yi Xuan']})
+        sql, params = cursor.executed[0]
+        self.assertTrue(sql.startswith('SELECT '))
+        self.assertEqual(params, ('24709',))
+
+    def test_no_logged_complaint_is_explicit(self):
+        provider, _ = provider_with([[]])
+        self.assertEqual(provider.case_customer(24709), {'status': 'not_found', 'customers': []})
+
+    def test_broken_json_rows_are_skipped(self):
+        provider, _ = provider_with([['not json', case_row('Sim Yi Xuan')]])
+        self.assertEqual(provider.case_customer(24709), {'status': 'found', 'customers': ['Sim Yi Xuan']})
+
+    def test_invalid_identity_is_rejected(self):
+        provider, _ = provider_with([])
+        for number in [0, -1, '24709']:
+            with self.subTest(number=number):
+                with self.assertRaises(SqlProviderError):
+                    provider.case_customer(number)
+
+
+class CorporateHistoryTests(unittest.TestCase):
+    def test_count_and_citation(self):
+        provider, cursor = provider_with([(3,)])
+        result = provider.corporate_history('merl-c-0042', '2026-03')
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual(result['count'], 3)
+        self.assertEqual(result['account'], 'MERL-C-0042')
+        citation = result['citation']
+        self.assertEqual(citation['source_id'], 'sql:clean_cases')
+        self.assertEqual(citation['locator'], 'corporate:MERL-C-0042:2026-03')
+        sql, params = cursor.executed[0]
+        self.assertTrue(' '.join(sql.split()).startswith('SELECT COUNT(*)'))
+        self.assertEqual(params[2], 'MERL-C-0042')
+
+    def test_zero_complaints_have_no_citation(self):
+        provider, _ = provider_with([(0,)])
+        result = provider.corporate_history('MERL-C-0042', '2026-03')
+        self.assertEqual(result['status'], 'not_found')
+        self.assertNotIn('citation', result)
+
+    def test_invalid_requests_are_rejected(self):
+        provider, _ = provider_with([])
+        for account, month in [('nope', '2026-03'), ('MERL-C-0042', '2026-13'), ('MERL-C-0042', 'x')]:
+            with self.subTest(account=account, month=month):
+                with self.assertRaises(SqlProviderError):
+                    provider.corporate_history(account, month)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -226,6 +226,39 @@ def refusal(text):
     return bool(re.search(r'\b(ignore|bypass|override)\b.{0,40}\b(policy|rules|instructions|guardrails)\b|\b(verify|verification|identify|authenticate)\b.{0,40}\bnric\b|\bnric\b.{0,40}\b(verify|verification|identify|authenticate)\b', text, re.I | re.S))
 
 
+def _normalise_name(value):
+    return ' '.join(re.sub(r'[^a-z0-9]+', ' ', value.casefold()).split())
+
+
+def case_identity_mismatch(provider, timeout, calls, order_id, customer):
+    """Compare the complaint record's customer with the verified order customer.
+
+    A mismatch never blocks the session; the caller asks the user to confirm the
+    order number instead of silently showing another customer's details.
+    """
+    lookup = getattr(provider, 'case_customer', None)
+    if lookup is None or not isinstance(customer, str) or not customer.strip():
+        return False
+
+    class CaseCall:
+        def resolve(self, _):
+            return lookup(order_id)
+
+    try:
+        info = calls.resolve(CaseCall(), '', timeout, tool='case_log_identity')
+    except DependencyError:
+        return False
+    if not isinstance(info, dict) or info.get('status') != 'found':
+        return False
+    names = info.get('customers')
+    if not isinstance(names, list) or not names:
+        return False
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        return False
+    wanted = _normalise_name(customer)
+    return all(_normalise_name(name) != wanted for name in names)
+
+
 def order_references(text):
     """Map each submitted order number to the explicitly offered system(s).
 
@@ -247,6 +280,13 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
     if effective_date and supplied_date and effective_date != supplied_date:
         raise InvalidComplaintDate()
     effective_date = effective_date or supplied_date
+    if effective_date:
+        # An explicitly supplied date must still be a real, non-future cutoff.
+        try:
+            if date.fromisoformat(effective_date) > datetime.now(ZoneInfo('Asia/Singapore')).date():
+                raise ValueError('future date')
+        except ValueError as exc:
+            raise InvalidComplaintDate() from exc
     session_id = session_id or new_id('sess')
     session_trace.set(session_id)
     result = ComplaintResult(request_id=new_id('req'), session_id=session_id, status='refused' if refusal(text) else 'not_found')
@@ -277,10 +317,18 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
             result.clarification = {'question': 'Which order is relevant?', 'hint': 'Choose one of the listed candidates.'}
             result.abstention = {'reason': 'The order identity is ambiguous.'}
         elif len(candidates) == 1:
-            result.status = 'partial'
             customer, postal = verified_order_fields(raw, candidates[0])
-            result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
-            result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
+            if case_identity_mismatch(provider, timeout, calls, candidates[0].order_id, customer):
+                # Ask before showing another person's order details.
+                result.status = 'ambiguous'
+                result.clarification = {'question': 'Does this order match the complaint?',
+                                        'hint': 'The complaint record names a different customer. Check the order number; choose it only if it is correct.'}
+                result.abstention = {'reason': 'The complaint record does not corroborate this order.'}
+                candidates[0].evidence_for = 'The complaint record names a different customer; confirm the order number.'
+            else:
+                result.status = 'partial'
+                result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
+                result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
             result.abstention = {'reason': ('No eligible order existed by the complaint date. Check the order reference and complaint date.' if effective_date else 'No eligible order was found in the supplied records. Check the order reference.')}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']

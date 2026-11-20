@@ -43,7 +43,9 @@ export default function TriagePage() {
       ) : (
         <ComplaintForm
           value={state.emailText}
+          emailDate={state.emailDate}
           onChange={actions.setEmailText}
+          onEmailDateChange={actions.setEmailDate}
           onSubmit={actions.submit}
           submitting={busy}
           isMock={source === 'demo'}

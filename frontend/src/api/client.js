@@ -79,11 +79,14 @@ function identityOf(candidate) {
   return { system_version: candidate.system_version, order_id: Number(candidate.order_id) };
 }
 
-export async function submitComplaint({ emailText, simulateFailure = false }) {
+export async function submitComplaint({ emailText, emailDate, simulateFailure = false }) {
   const src = featureSource('triage');
   if (src === 'off') throw notConnected('triage');
   if (src === 'demo') return ensureNotFailed(await mock.submitComplaint({ emailText, simulateFailure }));
-  return ensureNotFailed(await request(ROUTES.complaint, { method: 'POST', body: { email_text: emailText } }));
+  // Issue #45: email_date is only sent when the pasted email carries no Date header.
+  const body = { email_text: emailText };
+  if (emailDate) body.email_date = emailDate;
+  return ensureNotFailed(await request(ROUTES.complaint, { method: 'POST', body }));
 }
 
 export async function sendFollowUp({ sessionId, message, selectedCandidate }) {

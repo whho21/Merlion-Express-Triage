@@ -96,3 +96,38 @@ def test_revalidation_uses_original_date(tmp_path):
                                json={'selected_candidate': {'system_version': 'v2', 'order_id': 32460}})
         assert response.status_code == 200
         assert provider.saved_date == '2026-06-13'
+
+
+def test_supplied_email_date_without_header(tmp_path):
+    provider = DatedProvider()
+    with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
+        result = client.post('/api/complaints', json={'email_text': 'Order 32460',
+            'email_date': '2026-03-09'}).json()
+        assert result['status'] == 'not_found'
+        assert not result['order'] and not result['candidates']
+
+
+def test_supplied_email_date_allows_contemporary_order(tmp_path):
+    provider = DatedProvider()
+    with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
+        result = client.post('/api/complaints', json={'email_text': 'Order 32460',
+            'email_date': '2026-06-13'}).json()
+        assert result['order']['order_id'] == 32460
+
+
+def test_supplied_email_date_conflicts_with_header(tmp_path):
+    provider = DatedProvider()
+    with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
+        assert client.post('/api/complaints', json={'email_text':
+            'Date: Mon, 09 Mar 2026 10:00:00 +0800\n\nOrder 32460',
+            'email_date': '2026-06-13'}).status_code == 422
+        assert provider.calls == 0
+
+
+def test_supplied_email_date_must_be_real_and_not_future(tmp_path):
+    provider = DatedProvider()
+    with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
+        for value in ['2026-02-30', 'not-a-date', '2099-01-01']:
+            assert client.post('/api/complaints', json={'email_text': 'Order 32460',
+                'email_date': value}).status_code == 422
+        assert provider.calls == 0

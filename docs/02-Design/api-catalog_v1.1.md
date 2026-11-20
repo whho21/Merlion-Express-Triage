@@ -44,13 +44,17 @@ The complaint submission, session messages, session retrieval and health handler
 
 Current implementation limits the complaint to 20,000 characters and returns `409 SESSION_CONFLICT` for an existing session submitted here; continue through HTTP-02 instead. Missing order references produce saved clarification without a lookup. Original complaint/follow-up text is withheld from persistence and responses because arbitrary personal names cannot yet be masked reliably; safe structured turn markers are stored instead.
 
-A leading email `Date:` header supplies the order eligibility cutoff after conversion to a Singapore calendar date. An invalid, duplicate or future header returns `422 VALIDATION_ERROR`. The live lookup uses the current Singapore date for a message without this header. The session retains a supplied date for reference clarification and candidate revalidation.
+A leading email `Date:` header supplies the order eligibility cutoff after conversion to a Singapore calendar date. An invalid, duplicate or future header returns `422 VALIDATION_ERROR`. A complaint pasted without headers may instead carry an optional `email_date` (`YYYY-MM-DD`); a supplied header and `email_date` must agree, and a future `email_date` is rejected. Without either, the live lookup uses the current Singapore date. The session retains a supplied date for reference clarification and candidate revalidation.
 
 ```json
-{"email_text":"Please investigate delivery for order 99999.","session_id":null}
+{"email_text":"This is the 3rd late delivery for order 24709.","email_date":"2026-03-02","session_id":null}
 ```
 
 Run deterministic input checks, resolve order candidates and request clarification when evidence cannot distinguish v1/v2. Retrieve facts at question time, compute rules in code, mask model context, validate the answer and save the resulting workflow state. Do not count a pasted email as a new canonical case or assume the customer's claim is verified.
+
+A single date-eligible candidate is auto-selected only when the complaint record's customer matches the order's customer (case-log comparison, names withheld). A mismatch returns `ambiguous` with one candidate and asks the user to confirm the order number before any customer details are shown.
+
+Corporate accounts (`MERL-C-####`) follow client Q16/Q17: the verified count of logged complaints for the account in the complaint's calendar month comes from `clean_cases`; three or more require Head of CX approval on any recommendation. A "third time this month" claim in the email is never counted; with no logged history the API says the claim is unverified.
 
 ### HTTP-02 — follow up or clarify
 

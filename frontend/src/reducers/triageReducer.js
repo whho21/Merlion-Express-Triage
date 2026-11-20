@@ -2,6 +2,7 @@
 
 export const initialTriageState = {
   emailText: '',
+  emailDate: '', // Issue #45: fallback cutoff when the pasted email has no Date: header
   phase: 'idle', // idle | submitting | done | error
   result: null,
   error: null,
@@ -14,6 +15,9 @@ export function triageReducer(state, action) {
   switch (action.type) {
     case 'setEmailText':
       return { ...state, emailText: action.text };
+
+    case 'setEmailDate':
+      return { ...state, emailDate: action.value };
 
     case 'requestStarted':
       // A new complaint starts a new conversation; follow-ups and retries keep it.
