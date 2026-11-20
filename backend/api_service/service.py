@@ -380,7 +380,7 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 candidates[0].evidence_for = 'The complaint record names a different customer; confirm the order number.'
             else:
                 result.status = 'partial'
-                result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
+                result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'created': candidates[0].created, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
             result.abstention = {'reason': ('No eligible order existed by the complaint date. Check the order reference and complaint date.' if effective_date else 'No eligible order was found in the supplied records. Check the order reference.')}

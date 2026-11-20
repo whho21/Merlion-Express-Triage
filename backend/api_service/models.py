@@ -89,6 +89,7 @@ class Order(Identity):
     postal_code: str | None = None
     zone: str | None = None
     driver_code: str | None = None
+    created: str | None = None
     promised_date: str | None = None
     citations: list[int] = Field(default_factory=list)
 

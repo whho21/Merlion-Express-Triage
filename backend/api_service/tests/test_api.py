@@ -54,6 +54,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v2', 'order_id': 88888}}).status_code, 422)
         selected = self.client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
         self.assertEqual(selected['order']['system_version'], 'v1')
+        self.assertEqual(selected['order']['created'], '2026-02-01')
         self.assertIsNone(selected['recommendation'])
         calls = self.provider.calls
         recovered = TestClient(create_app(self.provider, self.path)).get(f'/api/sessions/{sid}').json()
