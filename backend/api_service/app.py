@@ -176,7 +176,24 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
             if batch != state['source_version'] or received != state['received_date'] or verified is None:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
-            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': verified.promised_date, 'citations': offered.citations}
+            evidence = (
+                provider.order_evidence(selected.system_version, selected.order_id)
+                if hasattr(provider, 'order_evidence')
+                else None
+            )
+            zone = evidence.get('zone') if evidence else None
+            driver_code = evidence.get('driver_code') if evidence else None
+            postal_code = evidence.get('postal_code') if evidence else None
+            result.order = {
+                'system_version': selected.system_version,
+                'order_id': selected.order_id,
+                'customer': None,
+                'postal_code': postal_code,
+                'zone': zone,
+                'driver_code': driver_code,
+                'promised_date': verified.promised_date,
+                'citations': offered.citations,
+            }
             result.status = 'partial'
             result.clarification = None
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}

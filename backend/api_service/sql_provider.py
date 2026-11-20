@@ -232,6 +232,86 @@ class MySqlProvider:
                 'citations': citations,
             }
 
+    def order_evidence(self, system_version, order_id):
+        """Read zone, delivery and stable driver evidence for an order."""
+        if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
+            raise SqlProviderError('invalid order evidence identity')
+
+        identity = {'system_version': system_version, 'order_id': order_id}
+        with self._cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.delivery_address, o.postal_code,
+                       d.delivered_time, d.driver_id,
+                       dr.driver_code
+                FROM orders o
+                LEFT JOIN deliveries d
+                  ON d.system_version=o.system_version
+                 AND d.order_id=o.order_id
+                LEFT JOIN drivers dr ON dr.driver_id=d.driver_id
+                WHERE o.system_version=%s AND o.order_id=%s
+                ORDER BY d.delivered_time DESC, d.delivery_id DESC
+                LIMIT 1
+                """,
+                (system_version, order_id),
+            )
+            row = cursor.fetchone()
+
+        if row is None:
+            return {
+                'status': 'not_found',
+                'zone': None,
+                'driver_code': None,
+                'citations': [],
+            }
+
+        address, postal_code, delivered_time, driver_id, driver_code = row
+        zone = None
+        zone_status = 'missing_address'
+        if isinstance(address, str):
+            from database.populate_clean_zones import zone_from_address
+            zone = zone_from_address(address)
+            zone_status = 'resolved_address_town' if zone else 'unknown_address_town'
+
+        citations = [{
+            'source_id': 'sql:orders',
+            'type': 'sql',
+            'ref': 'merlion_express.orders',
+            'locator': 'system_version/order_id',
+            'record_key': identity,
+        }]
+        if delivered_time is not None or driver_id is not None:
+            citations.append({
+                'source_id': 'sql:deliveries',
+                'type': 'sql',
+                'ref': 'merlion_express.deliveries',
+                'locator': 'system_version/order_id/latest',
+                'record_key': identity,
+            })
+        if driver_code is not None:
+            citations.append({
+                'source_id': 'sql:drivers',
+                'type': 'sql',
+                'ref': 'merlion_express.drivers',
+                'locator': 'driver_id',
+                'record_key': {'driver_id': int(driver_id)},
+            })
+
+        return {
+            'status': 'found',
+            'zone': zone,
+            'zone_status': zone_status,
+            'postal_code': postal_code,
+            'driver_id': int(driver_id) if driver_id is not None else None,
+            'driver_code': driver_code,
+            'delivered_time': (
+                delivered_time.isoformat()
+                if hasattr(delivered_time, 'isoformat')
+                else str(delivered_time)
+            ) if delivered_time is not None else None,
+            'citations': citations,
+        }
+
     # -- internals ----------------------------------------------------------
     def _cursor(self):
         try:

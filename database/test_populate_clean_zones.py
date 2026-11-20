@@ -16,6 +16,14 @@ class AddressZoneTests(unittest.TestCase):
             "North-East",
         )
 
+    def test_queenstown_maps_to_central(self):
+        self.assertEqual(
+            zone_from_address(
+                "Blk 766 Queenstown Central #11-469 Singapore 704723"
+            ),
+            "Central",
+        )
+
     def test_unknown_town_is_unresolved(self):
         self.assertIsNone(zone_from_address("123 Unknown Town"))
 

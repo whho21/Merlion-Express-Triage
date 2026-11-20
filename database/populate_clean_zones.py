@@ -24,6 +24,7 @@ TOWN_ZONES = {
     "KALLANG": "Central",
     "PASIR RIS": "East",
     "PUNGGOL": "North-East",
+    "QUEENSTOWN": "Central",
     "SEMBAWANG": "North",
     "SENGKANG": "North-East",
     "SERANGOON": "North-East",

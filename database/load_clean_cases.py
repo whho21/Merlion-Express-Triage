@@ -148,7 +148,7 @@ def parse_order_reference(value):
     return None, None, "unparsed"
 
 
-def resolved_order(cursor, text):
+def resolved_order(cursor, text, opened_on=None, customer_name=None, customer_phone=None):
     system_version, order_id, source_status = parse_order_reference(text)
     if order_id is None:
         return None, None, source_status
@@ -169,7 +169,8 @@ def resolved_order(cursor, text):
 
     cursor.execute(
         """
-        SELECT system_version, order_id
+        SELECT system_version, order_id, order_date,
+               customer_name, customer_phone
         FROM orders
         WHERE order_id = %s
         ORDER BY system_version
@@ -180,6 +181,37 @@ def resolved_order(cursor, text):
     if len(rows) == 1:
         return rows[0]["system_version"], int(rows[0]["order_id"]), "resolved_unique"
     if len(rows) > 1:
+        eligible = []
+        for row in rows:
+            if opened_on is not None and row["order_date"] is not None:
+                if row["order_date"] > opened_on:
+                    continue
+
+            name_matches = (
+                customer_name is not None
+                and str(row["customer_name"] or "").strip().casefold()
+                == str(customer_name).strip().casefold()
+            )
+            phone_matches = (
+                customer_phone is not None
+                and str(row["customer_phone"] or "").strip()
+                == str(customer_phone).strip()
+            )
+            strong_matches = name_matches and phone_matches
+            supporting_matches = name_matches or phone_matches
+            if strong_matches:
+                eligible.append(row)
+            elif supporting_matches:
+                continue
+
+        if len(eligible) == 1:
+            return (
+                eligible[0]["system_version"],
+                int(eligible[0]["order_id"]),
+                "resolved_contact_or_date",
+            )
+        if eligible:
+            return None, order_id, "ambiguous"
         return None, order_id, "ambiguous"
     return None, None, "not_found"
 
@@ -322,6 +354,8 @@ def main():
             driver_value = raw_value("Driver")
             resolution_value = raw_value("Resolution")
             approved_by = raw_value("Approved By")
+            customer_name = raw_value("Customer")
+            customer_phone = raw_value("Contact")
             notes_value = raw_value("Notes")
 
             opened_on, opened_status = parse_ambiguous_date(opened_value)
@@ -330,7 +364,11 @@ def main():
             voucher_amount, voucher_status = parse_decimal(voucher_value)
             reporting_zone, zone_status = normalized_zone(zone_value)
             system_version, order_id, order_status = resolved_order(
-                source_cursor, order_value
+                source_cursor,
+                order_value,
+                opened_on,
+                customer_name,
+                customer_phone,
             )
             driver_id, driver_status = resolved_driver(source_cursor, driver_value)
 
