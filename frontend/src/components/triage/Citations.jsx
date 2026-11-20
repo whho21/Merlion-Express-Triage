@@ -11,10 +11,28 @@ const TYPE_LABEL = {
 /** Inline footnote marker, e.g. [3]. Links to the source list so keyboard and screen-reader users can follow it. */
 export function CitationRefs({ ids }) {
   if (!ids?.length) return null;
+
+  // Hash routing owns location.hash (#/triage). Following href="#cite-n" would
+  // change the route and show "Page not found" (Issue #34), so scroll in code
+  // instead and keep the route and the current result.
+  function goToSource(event, n) {
+    event.preventDefault();
+    const target = document.getElementById(`cite-${n}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.focus({ preventScroll: true });
+  }
+
   return (
     <span className={styles.refs}>
       {ids.map((n) => (
-        <a key={n} href={`#cite-${n}`} className={styles.ref} aria-label={`Source ${n}`}>
+        <a
+          key={n}
+          href={`#cite-${n}`}
+          onClick={(event) => goToSource(event, n)}
+          className={styles.ref}
+          aria-label={`Source ${n}`}
+        >
           {n}
         </a>
       ))}
