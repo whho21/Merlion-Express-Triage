@@ -58,6 +58,8 @@ When sources disagree, `conflicts` shows both cited observations side by side (i
 
 Corporate accounts (`MERL-C-####`) follow client Q16/Q17: the verified count of logged complaints for the account in the complaint's calendar month comes from `clean_cases`; three or more require Head of CX approval on any recommendation. A "third time this month" claim in the email is never counted; with no logged history the API says the claim is unverified.
 
+A compliment (`compliment` category, first classifier rule) needs no order lookup: the API answers `not_found` with "This is a compliment, not a complaint. No action needed. Pass the thanks to driver DRV-###." and never asks for an order. A compliment is not counted as a complaint anywhere; the weekly report already excludes compliment categories from the published case log. A guardrail refusal still wins over a compliment.
+
 Resolution Guide v2 wrong-address rule: when the POD photo and the order record agree, the recommendation is `Reject` at agent level, shown next to the block warning. When the client's case log records a different handling for that order, the API adds a `resolution` conflict with both citations and asks the team to confirm which to follow; it never silently picks one.
 
 ### HTTP-02 — follow up or clarify

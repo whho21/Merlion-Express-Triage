@@ -462,6 +462,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     def assess_corporate(state):
         """Verified 3+ complaints per month on a business account → Head of CX."""
+        if state.get('category') == 'compliment':
+            return
         account, month = state.get('corporate_account'), state.get('complaint_month')
         if not account or not month or not hasattr(provider, 'corporate_history'):
             return
