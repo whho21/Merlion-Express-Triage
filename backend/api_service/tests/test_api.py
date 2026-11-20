@@ -84,6 +84,53 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(direct['order']['postal_code'], '012345')
         client.close()
 
+    def test_order_operational_facts_and_citations_in_all_lookup_paths(self):
+        class Operational(Provider):
+            def __init__(self):
+                super().__init__()
+                self.evidence_calls = 0
+            def order_evidence(self, version, number):
+                self.evidence_calls += 1
+                identity = {'system_version': version, 'order_id': number}
+                return {'status': 'found', 'zone': 'Central', 'driver_id': 6,
+                        'driver_code': 'DRV006', 'citations': [
+                            {'source_id': 'sql:orders', 'type': 'sql', 'ref': 'merlion_express.orders', 'locator': 'system_version/order_id', 'record_key': identity},
+                            {'source_id': 'sql:deliveries', 'type': 'sql', 'ref': 'merlion_express.deliveries', 'locator': 'system_version/order_id/latest', 'record_key': identity},
+                            {'source_id': 'sql:drivers', 'type': 'sql', 'ref': 'merlion_express.drivers', 'locator': 'driver_id', 'record_key': {'driver_id': 6}},
+                        ]}
+        provider = Operational()
+        client = TestClient(create_app(provider, self.path))
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        selected = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        calls_before_retry = provider.evidence_calls
+        repeated = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(repeated['order'], selected['order'])
+        self.assertEqual(repeated['citations'], selected['citations'])
+        self.assertEqual(provider.evidence_calls, calls_before_retry)
+        missing = client.post('/api/complaints', json={'email_text': 'late parcel'}).json()
+        clarified = client.post(f"/api/sessions/{missing['session_id']}/messages", json={'message': 'order V1-12345'}).json()
+        for result in (direct, selected, clarified):
+            order = result['order']
+            self.assertEqual((order['zone'], order['driver_code']), ('Central', 'DRV006'))
+            linked = [c for c in result['citations'] if c['n'] in order['citations']]
+            self.assertEqual({c['source_id'] for c in linked}, {'sql:orders', 'sql:deliveries', 'sql:drivers'})
+            self.assertEqual(len(linked), 3)
+            recovered = client.get(f"/api/sessions/{result['session_id']}").json()
+            self.assertEqual(recovered['order'], order)
+        client.close()
+
+    def test_order_operational_facts_require_evidence(self):
+        class Unsupported(Provider):
+            def order_evidence(self, version, number):
+                return {'status': 'found', 'zone': 'Central', 'driver_id': 6,
+                        'driver_code': 'DRV006', 'citations': []}
+        client = TestClient(create_app(Unsupported(), self.path))
+        order = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()['order']
+        self.assertIsNone(order['zone'])
+        self.assertIsNone(order['driver_code'])
+        client.close()
+
     def test_invalid_details_are_withheld(self):
         class Invalid(Provider):
             def resolve(self, text):

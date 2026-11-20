@@ -80,6 +80,67 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return None
         return store.get(session_id)
 
+    def enrich_order(state):
+        """Attach cited operational facts only after the order identity is verified."""
+        order = state['result']['order']
+        if not order or not hasattr(provider, 'order_evidence'):
+            return
+        identity = {'system_version': order['system_version'], 'order_id': order['order_id']}
+
+        class OrderEvidenceCall:
+            def resolve(self, _):
+                return provider.order_evidence(identity['system_version'], identity['order_id'])
+
+        try:
+            evidence = calls.resolve(OrderEvidenceCall(), '', timeout, tool='order_evidence')
+            if not isinstance(evidence, dict) or evidence.get('status') != 'found':
+                return
+            sources = evidence.get('citations')
+            if not isinstance(sources, list):
+                return
+            # Accept only the provider's known SQL lineage for this identity;
+            # the driver citation must correspond to the delivery's driver id.
+            expected = {
+                'sql:orders': ('merlion_express.orders', 'system_version/order_id', identity),
+                'sql:deliveries': ('merlion_express.deliveries', 'system_version/order_id/latest', identity),
+                'sql:drivers': ('merlion_express.drivers', 'driver_id', {'driver_id': evidence.get('driver_id')}),
+            }
+            valid = {}
+            for source in sources:
+                if not isinstance(source, dict) or source.get('source_id') not in expected:
+                    continue
+                ref, locator, key = expected[source['source_id']]
+                if (source.get('type') == 'sql' and source.get('ref') == ref
+                        and source.get('locator') == locator and source.get('record_key') == key):
+                    valid[source['source_id']] = source
+            zone = evidence.get('zone')
+            driver = evidence.get('driver_code')
+            if isinstance(zone, str) and zone in {'Central', 'East', 'North', 'North-East', 'West'} and 'sql:orders' in valid:
+                order['zone'] = zone
+            if (isinstance(driver, str) and re.fullmatch(r'DRV[0-9]+', driver)
+                    and type(evidence.get('driver_id')) is int and evidence['driver_id'] > 0
+                    and {'sql:deliveries', 'sql:drivers'} <= valid.keys()):
+                order['driver_code'] = driver
+            needed = set()
+            if order['zone']:
+                needed.add('sql:orders')
+            if order['driver_code']:
+                needed.update(('sql:deliveries', 'sql:drivers'))
+            citations = state['result']['citations']
+            for source_id in ('sql:orders', 'sql:deliveries', 'sql:drivers'):
+                if source_id not in needed:
+                    continue
+                source = valid[source_id]
+                existing = next((c for c in citations if c['source_id'] == source_id and c.get('record_key') == source['record_key']), None)
+                if existing is None:
+                    existing = dict(source, n=len(citations) + 1)
+                    citations.append(existing)
+                if existing['n'] not in order['citations']:
+                    order['citations'].append(existing['n'])
+        except DependencyError:
+            # An unavailable optional lookup leaves the verified order usable.
+            state['result']['limitations'].append('Order zone and driver could not be checked.')
+
     def add_evidence(state, identity):
         result = copy.deepcopy(state['result'])
         class EvidenceCall:
@@ -113,6 +174,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
         if state['result']['order']:
+            enrich_order(state)
             order = state['result']['order']
             add_evidence(state, {'system_version': order['system_version'], 'order_id': order['order_id']})
         store.create(state['result']['session_id'], state)
@@ -152,6 +214,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
                 if updated['result']['order']:
+                    enrich_order(updated)
                     order = updated['result']['order']
                     add_evidence(updated, {'system_version': order['system_version'], 'order_id': order['order_id']})
                 updated['messages'] = state['messages'] + [{'role':'user', 'text':'[Order reference provided]'}, {'role':'assistant', 'text':'Order candidates checked; see the result.'}]
@@ -178,25 +241,20 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
             if batch != state['source_version'] or received != state['received_date'] or verified is None:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
-            # Customer details come from the revalidated order; delivery evidence
-            # supplies the zone and driver for the selected identity.
+            # Revalidated customer details remain separate from operational evidence.
             customer, postal = verified_order_fields(raw, verified)
-            evidence = (
-                provider.order_evidence(selected.system_version, selected.order_id)
-                if hasattr(provider, 'order_evidence')
-                else None
-            )
-            zone = evidence.get('zone') if evidence else None
-            driver_code = evidence.get('driver_code') if evidence else None
+            previous_order = result.order
             result.order = {
                 'system_version': selected.system_version,
                 'order_id': selected.order_id,
                 'customer': customer,
                 'postal_code': postal,
-                'zone': zone,
-                'driver_code': driver_code,
+                # A repeat selection revalidates identity but retains the saved
+                # operational snapshot and its citation references.
+                'zone': previous_order.zone if previous_order else None,
+                'driver_code': previous_order.driver_code if previous_order else None,
                 'promised_date': verified.promised_date,
-                'citations': offered.citations,
+                'citations': previous_order.citations if previous_order else offered.citations,
             }
             result.status = 'partial'
             result.clarification = None
@@ -215,6 +273,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         result.recovered, result.messages = False, None
         state['result'] = ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump()
         if body.selected_candidate and needs_evidence:
+            enrich_order(state)
             add_evidence(state, body.selected_candidate.model_dump())
         state['messages'].extend([{'role': 'user', 'text': '[Follow-up withheld]'}, {'role': 'assistant', 'text': 'Follow-up processed; see the saved result.'}])
         if not store.update(session_id, state):
