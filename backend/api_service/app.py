@@ -239,7 +239,13 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             batch, received, candidates, _ = validate_source(raw)
             candidates = [c for c in candidates if c.system_version in state.get('order_references', {}).get(str(c.order_id), [])]
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
-            if batch != state['source_version'] or received != state['received_date'] or verified is None:
+            # Compare the public hints on first selection; old sessions may not have saved them.
+            hints_changed = verified is not None and needs_evidence and any(
+                getattr(offered, field) != getattr(verified, field)
+                for field in ('zone', 'postal_code')
+                if state.get('candidate_hints_complete') or getattr(offered, field) is not None
+            )
+            if batch != state['source_version'] or received != state['received_date'] or verified is None or hints_changed:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
             # Revalidated customer details remain separate from operational evidence.
             customer, postal = verified_order_fields(raw, verified)

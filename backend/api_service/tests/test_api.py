@@ -101,6 +101,52 @@ class ApiTests(unittest.TestCase):
                              [(None, None), (None, None)])
             self.assertNotIn('Private address', str(result))
 
+    def test_selection_revalidates_displayed_hints_and_legacy_sessions(self):
+        class ChangingHints(Provider):
+            zone = 'East'
+            postal = '012345'
+            def resolve(self, text):
+                raw = super().resolve(text)
+                for item in raw['candidates']:
+                    item.update(zone=self.zone, postal_code=self.postal, customer='Private Person')
+                return raw
+        provider = ChangingHints()
+        with TestClient(create_app(provider, self.path)) as client:
+            selection = {'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}
+            def create():
+                return client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+            def select(body):
+                return client.post(f"/api/sessions/{body['session_id']}/messages", json=selection)
+
+            for zone, postal in [('West', '012345'), ('East', '652345'), (None, '012345')]:
+                provider.zone, provider.postal = 'East', '012345'
+                body = create()
+                provider.zone, provider.postal = zone, postal
+                response = select(body)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()['error']['code'], 'SOURCE_CHANGED')
+                self.assertNotIn('Private Person', response.text)
+                self.assertNotIn('652345', response.text)
+
+            provider.zone, provider.postal = None, None
+            body = create()
+            provider.zone, provider.postal = 'East', '012345'
+            self.assertEqual(select(body).json()['error']['code'], 'SOURCE_CHANGED')
+            store = client.app.state.store
+            state = store.get(body['session_id'])
+            state.pop('candidate_hints_complete')
+            self.assertTrue(store.update(body['session_id'], state))
+            selected = select(body)
+            self.assertEqual(selected.status_code, 200)
+            self.assertEqual(selected.json()['order']['postal_code'], '012345')
+            provider.zone, provider.postal = 'West', '652345'
+            self.assertEqual(select(body).status_code, 200)
+
+            provider.zone, provider.postal = 'East', '012345'
+            body = create()
+            provider.postal = '019999'  # Same public sector remains a valid selection.
+            self.assertEqual(select(body).status_code, 200)
+
     def test_order_operational_facts_and_citations_in_all_lookup_paths(self):
         class Operational(Provider):
             def __init__(self):
