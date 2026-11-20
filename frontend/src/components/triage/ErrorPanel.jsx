@@ -6,6 +6,7 @@ const FRIENDLY = {
   DEPENDENCY_UNAVAILABLE: 'Delivery records could not be checked. Nothing was guessed. Retry, or continue later.',
   DEPENDENCY_TIMEOUT: 'A data source took too long to answer. Nothing was guessed. Retry in a moment.',
   VALIDATION_ERROR: 'The request was not accepted. Check the email text (not blank, not too long) and try again.',
+  SESSION_RESTART_REQUIRED: 'This older session cannot be safely verified. Start a new complaint.',
   SESSION_CONFLICT: 'This complaint changed while you were working on it. Retry, or start a new complaint.',
   SOURCE_CHANGED: 'The saved evidence can no longer be verified. Start a new complaint.',
   INTERNAL_ERROR: 'The service hit an unexpected problem. Nothing was saved incorrectly. Retry once.',

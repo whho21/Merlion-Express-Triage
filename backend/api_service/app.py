@@ -22,7 +22,7 @@ from .answer import PHRASES, select_answer
 from .client_rules import citation as client_citation
 from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
-from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
+from .service import BoundedCalls, DependencyError, InvalidComplaintDate, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
 from .weekly import MySqlWeeklySource, UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
 
@@ -69,6 +69,10 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
         return error(422, 'VALIDATION_ERROR', 'The request is invalid.')
+
+    @app.exception_handler(InvalidComplaintDate)
+    async def invalid_complaint_date(request, exc):
+        return error(422, 'VALIDATION_ERROR', 'Provide one valid email Date header with a numeric timezone and a non-future date.')
 
     @app.exception_handler(DependencyError)
     async def dependency(request, exc):
@@ -386,6 +390,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         state = load(session_id)
         if state is None:
             return error(404, 'SESSION_NOT_FOUND', 'Session not found.')
+        if state.get('date_cutoff_version') != 1:
+            return error(409, 'SESSION_RESTART_REQUIRED', 'This older session cannot be safely verified. Start a new complaint.')
         result = dict(state['result'], request_id=new_id('req'), recovered=True, messages=state['messages'])
         return result
 
@@ -394,6 +400,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         state = load(session_id)
         if state is None:
             return error(404, 'SESSION_NOT_FOUND', 'Session not found.')
+        if state.get('date_cutoff_version') != 1:
+            return error(409, 'SESSION_RESTART_REQUIRED', 'This older session cannot be safely verified. Start a new complaint.')
         result = ComplaintResult.model_validate(state['result'])
         result.request_id = new_id('req')
         if body.message and refusal(body.message):
@@ -412,7 +420,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return state['result']
         if state.get('source_version') is None and not body.selected_candidate and body.message:
             if order_references(body.message):
-                updated = initial(body.message, provider, timeout, calls, session_id)
+                updated = initial(body.message, provider, timeout, calls, session_id, state.get('effective_date'))
                 updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
@@ -439,7 +447,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 def resolve(self, _):
                     return provider.revalidate(state['source_version'], state['received_date'], selected.model_dump())
             raw = calls.resolve(Revalidator(), '', timeout)
-            batch, received, candidates, _ = validate_source(raw)
+            batch, received, candidates, _ = validate_source(raw, state.get('effective_date'))
+            if state.get('effective_date') and raw.get('received_date') != state['received_date']:
+                return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
             candidates = [c for c in candidates if c.system_version in state.get('order_references', {}).get(str(c.order_id), [])]
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
             # Compare the public hints on first selection; old sessions may not have saved them.

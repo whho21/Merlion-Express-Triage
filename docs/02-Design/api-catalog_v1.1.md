@@ -44,6 +44,8 @@ The complaint submission, session messages, session retrieval and health handler
 
 Current implementation limits the complaint to 20,000 characters and returns `409 SESSION_CONFLICT` for an existing session submitted here; continue through HTTP-02 instead. Missing order references produce saved clarification without a lookup. Original complaint/follow-up text is withheld from persistence and responses because arbitrary personal names cannot yet be masked reliably; safe structured turn markers are stored instead.
 
+A leading email `Date:` header supplies the order eligibility cutoff after conversion to a Singapore calendar date. An invalid, duplicate or future header returns `422 VALIDATION_ERROR`. The live lookup uses the current Singapore date for a message without this header. The session retains a supplied date for reference clarification and candidate revalidation.
+
 ```json
 {"email_text":"Please investigate delivery for order 99999.","session_id":null}
 ```
@@ -66,7 +68,7 @@ Keep the session ID, append the turn, preserve evidence/conflicts and re-run onl
 
 ### HTTP-03 — recover a session
 
-Return the last saved result, workflow state and sanitised message history; preserve candidate choices, citations and limitations. `messages` contains `{role: "user" | "assistant", text: string}` records, with optional timestamps. Recovery itself does not repeat model calls or ingestion. Unknown sessions return `404 SESSION_NOT_FOUND`.
+Return the last saved result, workflow state and sanitised message history; preserve candidate choices, citations and limitations. `messages` contains `{role: "user" | "assistant", text: string}` records, with optional timestamps. Recovery itself does not repeat model calls or ingestion. Unknown sessions return `404 SESSION_NOT_FOUND`. Sessions saved before the complaint-date check return `409 SESSION_RESTART_REQUIRED` on recovery and follow-up. Submit the original complaint again to establish its date.
 
 The browser remembers only the last session ID in `localStorage`. Backend state survives a process restart in the implemented SQLite store; the mock's `sessionStorage` is not evidence of server persistence. Sessions remain isolated, concurrent updates use compare-and-swap, and recovery preserves saved source fingerprints. Candidate selection revalidates the structured source version and returns `409 SOURCE_CHANGED` if it no longer agrees with the saved context.
 

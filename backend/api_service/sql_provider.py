@@ -16,9 +16,9 @@ Contract summary:
   maps provider exceptions to 503 DEPENDENCY_UNAVAILABLE.
 
 Honest limits (documented, not hidden):
-- The pasted complaint text carries no trusted send date, so a fresh lookup uses
-  the current Asia/Singapore calendar date as `received_date`. Case-log dated
-  flows must pass their own date instead of relying on the clock.
+- Fresh lookups default to today in Singapore. The API applies a valid pasted
+  email Date header as the eligibility cutoff and retains it for revalidation.
+  A pasted date is user-supplied, not independently authenticated.
 - The provider returns customer and valid postal values to the server; phone
   stays in MySQL. Address is used only to derive the public operations zone;
   candidates expose only a masked postal sector.

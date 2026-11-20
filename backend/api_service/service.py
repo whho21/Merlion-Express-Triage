@@ -11,6 +11,8 @@ import logging
 from contextvars import ContextVar, copy_context
 import time
 from datetime import date, datetime
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 from backend.unstructured.emails import ORDER_RE, BLOCK_BEFORE_RE
 from uuid import uuid4
 
@@ -93,7 +95,48 @@ def eligible(created, received):
     return created <= received
 
 
-def validate_source(raw):
+class InvalidComplaintDate(Exception):
+    pass
+
+
+def complaint_date(text):
+    """Read only the leading mail header block; require an unambiguous offset."""
+    lines = text.lstrip('\ufeff\r\n').splitlines()
+    headers = []
+    for line in lines:
+        if not line.strip():
+            break
+        if line[:1] in (' ', '\t') and headers:
+            key, value = headers[-1]
+            headers[-1] = (key, value + ' ' + line.strip())
+            continue
+        match = re.match(r'^([A-Za-z][A-Za-z-]*):[ \t]*(.*)$', line)
+        if not match:
+            break
+        headers.append((match.group(1).lower(), match.group(2).strip()))
+    values = [value for key, value in headers if key == 'date']
+    if not values:
+        return None
+    if len(values) != 1 or not re.fullmatch(
+        r'(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?\s+[+-]\d{4}', values[0], re.I
+    ):
+        raise InvalidComplaintDate()
+    try:
+        value = parsedate_to_datetime(values[0])
+        offset = values[0][-4:]
+        weekday = re.match(r'^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)', values[0], re.I)
+        if (values[0].endswith('-0000') or int(offset[:2]) > 23 or int(offset[2:]) > 59 or value.utcoffset() is None
+                or (weekday and value.strftime('%a').lower() != weekday.group(1).lower())):
+            raise ValueError()
+        effective = value.astimezone(ZoneInfo('Asia/Singapore')).date()
+        if effective > datetime.now(ZoneInfo('Asia/Singapore')).date():
+            raise ValueError()
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise InvalidComplaintDate() from exc
+    return effective.isoformat()
+
+
+def validate_source(raw, effective_date=None):
     """Require explicit source date, batch and per-candidate composite SQL lineage."""
     if not isinstance(raw, dict) or raw.get('status') not in ('found', 'not_found'):
         raise DependencyError()
@@ -102,6 +145,8 @@ def validate_source(raw):
         raise DependencyError()
     try:
         received = parse_time(raw['received_date'])
+        if effective_date is not None:
+            received = date.fromisoformat(effective_date)
     except (KeyError, TypeError, ValueError) as exc:
         raise DependencyError() from exc
     records = raw.get('candidates')
@@ -125,7 +170,10 @@ def validate_source(raw):
             # Never expose arbitrary free text or filesystem paths from a provider.
             if not all(isinstance(source[k], str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', source[k]) for k in ('source_id', 'ref', 'locator')):
                 raise ValueError()
-            if not eligible(created, received):
+            comparison_created = created
+            if effective_date is not None and isinstance(created, datetime):
+                comparison_created = created.astimezone(ZoneInfo('Asia/Singapore')).date()
+            if not eligible(comparison_created, received):
                 continue
             promised_date = item.get('promised_date')
             if promised_date is not None:
@@ -157,7 +205,7 @@ def validate_source(raw):
             raise DependencyError() from exc
     if raw['status'] == 'not_found' and records:
         raise DependencyError()
-    return batch, raw['received_date'], candidates, citations
+    return batch, effective_date or raw['received_date'], candidates, citations
 
 
 def verified_order_fields(raw, candidate):
@@ -194,7 +242,11 @@ def order_references(text):
     return {number: sorted(versions) for number, versions in refs.items()}
 
 
-def initial(text, provider, timeout, calls, session_id=None):
+def initial(text, provider, timeout, calls, session_id=None, effective_date=None):
+    supplied_date = complaint_date(text)
+    if effective_date and supplied_date and effective_date != supplied_date:
+        raise InvalidComplaintDate()
+    effective_date = effective_date or supplied_date
     session_id = session_id or new_id('sess')
     session_trace.set(session_id)
     result = ComplaintResult(request_id=new_id('req'), session_id=session_id, status='refused' if refusal(text) else 'not_found')
@@ -208,9 +260,9 @@ def initial(text, provider, timeout, calls, session_id=None):
             result.status = 'ambiguous'
             result.clarification = {'question': 'What is the order number?', 'hint': 'Provide the order reference to continue.'}
             result.abstention = {'reason': 'The complaint does not identify an order.'}
-            return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'An order reference is needed.'}]}
+            return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': effective_date, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'An order reference is needed.'}]}
         raw = calls.resolve(provider, text, timeout)
-        batch, received, candidates, citations = validate_source(raw)
+        batch, received, candidates, citations = validate_source(raw, effective_date)
         allowed = [(c, citations[c.citations[0]-1]) for c in candidates if c.system_version in refs.get(str(c.order_id), [])]
         candidates, citations = [], []
         for candidate, citation in allowed:
@@ -230,6 +282,6 @@ def initial(text, provider, timeout, calls, session_id=None):
             result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
-            result.abstention = {'reason': 'No eligible order was found in the supplied records.'}
+            result.abstention = {'reason': ('No eligible order existed by the complaint date. Check the order reference and complaint date.' if effective_date else 'No eligible order was found in the supplied records. Check the order reference.')}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']
-    return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}
+    return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'effective_date': effective_date, 'date_cutoff_version': 1, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}

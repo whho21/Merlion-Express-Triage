@@ -47,7 +47,12 @@ export function triageReducer(state, action) {
     }
 
     case 'requestFailed':
-      return { ...state, phase: 'error', error: action.error };
+      return {
+        ...state,
+        phase: 'error',
+        error: action.error,
+        ...(action.error?.code === 'SESSION_RESTART_REQUIRED' ? { result: null, sessionId: null, history: [] } : {}),
+      };
 
     case 'recovered': {
       // The API does not return the pasted email (privacy), so the form stays empty.
