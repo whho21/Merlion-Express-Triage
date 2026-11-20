@@ -1,8 +1,7 @@
 # Review
 
 - **Date-Timestamp**: 2026-11-19 23:14 SGT
-- **From**: Codex, for John Phang (Captain)
-- **To**:
+- **From**: John Phang
     - Ralph (Developer A)
     - Jenn Fang (Developer B)
     - John Phang (Developer C and Captain)

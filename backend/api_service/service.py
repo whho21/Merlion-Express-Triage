@@ -2,7 +2,7 @@
 
 The provider must supply a source-backed complaint date, source version and
 candidate records. Its records are treated as untrusted and projected onto a
-small allowlist; customer and postal values appear only on verified orders.
+small allowlist; candidate postal codes expose only their two-digit sector.
 """
 import re
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
@@ -137,12 +137,19 @@ def validate_source(raw):
             status = item.get('status')
             if status is not None and not isinstance(status, str):
                 raise DependencyError()
+            # Only reviewed operations zones and a valid postal sector reach cards.
+            zone = item.get('zone')
+            zone = zone if isinstance(zone, str) and zone in {'Central', 'East', 'North', 'North-East', 'West'} else None
+            postal = item.get('postal_code')
+            postal = postal[:2] + '****' if isinstance(postal, str) and re.fullmatch(r'[0-9]{6}', postal) else None
             candidates.append(Candidate(
                 system_version=version,
                 order_id=number,
                 created=item['created'],
                 promised_date=promised_date,
                 status=status,
+                zone=zone,
+                postal_code=postal,
                 evidence_for='Eligible source record predates the complaint.',
                 citations=[n],
             ))
@@ -161,7 +168,7 @@ def verified_order_fields(raw, candidate):
     customer = item.get('customer')
     postal = item.get('postal_code')
     # These fields go only to the verified order and saved session, never into
-    # the evidence lookup, embedding or model context; candidates omit them.
+    # the evidence lookup, embedding or model context; candidates mask postal codes.
     customer = customer if isinstance(customer, str) and customer.strip() else None
     postal = postal if isinstance(postal, str) and re.fullmatch(r'[0-9]{6}', postal) else None
     return customer, postal
@@ -225,4 +232,4 @@ def initial(text, provider, timeout, calls, session_id=None):
         else:
             result.abstention = {'reason': 'No eligible order was found in the supplied records.'}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']
-    return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}
+    return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}
