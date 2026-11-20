@@ -43,6 +43,7 @@ record is `docs/04-Testing_Evals/api_spend.md`. First full run (16 Nov): 81 imag
 | `cache.py` | Caches each answer by image hash + prompt version + model, so reruns cost nothing (task 6). |
 | `sqlref.py` | Read-only reference from the SQL dump to validate POD cards (B still owns the database). |
 | `pod.py` | POD prompt, normalisation (day-first dates, look-alike fixes, receiver kind), confidence, SQL validation, flags, `find_pod`. |
+| `conflicts.py` | Issue #46: warnings when sources disagree. `claims_from_email(text)` reads the customer's block claims; `find_conflicts(pod_record, claims)` compares them with the POD card and the order record (block, cash on delivery); `number_conflicts()` returns the app's `Conflict` shape plus citations. Block numbers and amounts only. |
 | `ratecard.py` | Rate-card prompt and parsing (bands, prices, surcharges, notes) and `lookup_rate` with the client's rules: April card applied retrospectively (Q06), upper limit inclusive (Q07), standard only (Q08), ops zone → price row (Q03). |
 | `extract_images.py` | Runs POD + rate-card extraction with cache, manifest, telemetry and SQL validation. |
 | `search.py` | `search_emails(query, order_number=None, *, mode)` and `search_policy(query="", effective_date=None, *, category=None, mode)` for C, with exact citations. `mode="hybrid"` (default) fuses keyword + vector ranks; falls back to keyword (labelled in `retrieval`) if the index or endpoint is unavailable. |
@@ -60,3 +61,26 @@ Limits and evidence for B/C/D: `docs/03-Handoffs/Ralph_2026-11-16-A-tools-eviden
 
 - Choosing v1 vs v2 for an email's order number — B's candidate lookup (T-A01). A passes the number and the email date.
 - Masking — B/C/D (John, 16 Nov).
+
+## Warnings when sources disagree (issue #46) — for C
+
+The app already has a `conflicts` list in its result (`models.Conflict`) and the UI already draws it
+(`ResultView.jsx` → `Conflicts`); `evidence.gather()` just never fills it. A's part is `conflicts.py`:
+
+```python
+from backend.unstructured import conflicts
+
+# when the complaint arrives (service.initial): keep only the block claims, safe to store in the session
+claims, claim_locators = conflicts.claims_from_email(email_text)
+
+# in evidence.gather(), after the POD card (record = the POD record for this identity)
+found = conflicts.find_conflicts(record, claims, claim_locators=claim_locators, identity=identity)
+items, cites = conflicts.number_conflicts(found, start_n=start_n + len(bundle['citations']))
+bundle['conflicts'].extend(items)
+bundle['citations'].extend(cites)
+```
+
+On the demo email (`2026-06-19_014`, pick V1-22574) this gives two warnings: **block** (customer 357 and 779;
+POD photo 751; order record 751, so trust our records) and **cash on delivery** (order record $12.57; POD slip
+shows no cash). On all 80 POD records with no claims it gives 25 cash warnings (the 25 `cod_conflict_with_sql`
+flags) and 0 block warnings. The recommendation itself stays with C.
