@@ -121,6 +121,11 @@ class Reason(BaseModel):
     reason: str
 
 
+class Referral(BaseModel):
+    summary: str
+    citations: list[int]
+
+
 class Guardrail(BaseModel):
     code: str
     pii_masked: list[str]
@@ -180,6 +185,7 @@ class ComplaintResult(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     conflicts: list[Conflict] = Field(default_factory=list)
     recommendation: Recommendation | None = None
+    referral: Referral | None = None
     abstention: Reason | None = None
     guardrail: Guardrail | None = None
     follow_up_answer: str | None = None
@@ -195,7 +201,7 @@ class ComplaintResult(BaseModel):
         if any(n <= 0 for n in numbers) or len(set(numbers)) != len(numbers):
             raise ValueError('invalid citation numbers')
         refs = list(self.complaint.citations)
-        for item in [self.order, self.recommendation, *self.candidates, *self.evidence]:
+        for item in [self.order, self.recommendation, self.referral, *self.candidates, *self.evidence]:
             if item is not None:
                 refs.extend(item.citations)
         refs.extend(value.citation for conflict in self.conflicts for value in conflict.values)

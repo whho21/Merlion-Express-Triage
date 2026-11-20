@@ -34,14 +34,21 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
 
           {result.recommendation && <RecommendationCard rec={result.recommendation} />}
 
-          {!result.recommendation && !result.abstention && ['found', 'partial'].includes(result.status) && (
+          {result.referral && (
+            <div className={`card ${styles.recCard}`}>
+              <span className={styles.kicker}>Customer service referral</span>
+              <p>{result.referral.summary} <CitationRefs ids={result.referral.citations} /></p>
+            </div>
+          )}
+
+          {!result.recommendation && !result.referral && !result.abstention && ['found', 'partial'].includes(result.status) && (
             <div className={`card ${styles.abstainCard}`}>
               <span className={styles.kicker}>Recommendation pending</span>
               <p>The assistant has not produced a policy-based recommendation for this complaint yet.</p>
             </div>
           )}
 
-          {result.abstention && !result.recommendation && (
+          {result.abstention && !result.recommendation && !result.referral && (
             <div className={`card ${styles.abstainCard}`}>
               <span className={styles.kicker}>{result.status === 'refused' ? 'Why this was refused' : 'No recommendation'}</span>
               <p>{result.abstention.reason}</p>

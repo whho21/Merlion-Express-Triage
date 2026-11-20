@@ -8,6 +8,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from datetime import datetime
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,10 +17,14 @@ from fastapi.responses import JSONResponse
 
 from backend.unstructured.emails import classify
 from .evidence import EvidenceService
+from .rates import gather_rate
+from .answer import PHRASES, select_answer
+from .client_rules import citation as client_citation
+from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
 from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
-from .weekly import UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
+from .weekly import MySqlWeeklySource, UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
 
 log = logging.getLogger('merlion.api')
 if not log.hasHandlers():
@@ -80,13 +85,156 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return None
         return store.get(session_id)
 
+    def enrich_order(state):
+        """Attach cited operational facts only after the order identity is verified."""
+        order = state['result']['order']
+        if not order or not hasattr(provider, 'order_evidence'):
+            return
+        identity = {'system_version': order['system_version'], 'order_id': order['order_id']}
+
+        class OrderEvidenceCall:
+            def resolve(self, _):
+                return provider.order_evidence(identity['system_version'], identity['order_id'])
+
+        try:
+            evidence = calls.resolve(OrderEvidenceCall(), '', timeout, tool='order_evidence')
+            if not isinstance(evidence, dict) or evidence.get('status') != 'found':
+                return
+            sources = evidence.get('citations')
+            if not isinstance(sources, list):
+                return
+            # Accept only the provider's known SQL lineage for this identity;
+            # the driver citation must correspond to the delivery's driver id.
+            expected = {
+                'sql:orders': ('merlion_express.orders', 'system_version/order_id', identity),
+                'sql:deliveries': ('merlion_express.deliveries', 'system_version/order_id/latest', identity),
+                'sql:drivers': ('merlion_express.drivers', 'driver_id', {'driver_id': evidence.get('driver_id')}),
+            }
+            valid = {}
+            for source in sources:
+                if not isinstance(source, dict) or source.get('source_id') not in expected:
+                    continue
+                ref, locator, key = expected[source['source_id']]
+                if (source.get('type') == 'sql' and source.get('ref') == ref
+                        and source.get('locator') == locator and source.get('record_key') == key):
+                    valid[source['source_id']] = source
+            zone = evidence.get('zone')
+            driver = evidence.get('driver_code')
+            if isinstance(zone, str) and zone in {'Central', 'East', 'North', 'North-East', 'West'} and 'sql:orders' in valid:
+                order['zone'] = zone
+            if (isinstance(driver, str) and re.fullmatch(r'DRV[0-9]+', driver)
+                    and type(evidence.get('driver_id')) is int and evidence['driver_id'] > 0
+                    and {'sql:deliveries', 'sql:drivers'} <= valid.keys()):
+                order['driver_code'] = driver
+            needed = set()
+            if order['zone']:
+                needed.add('sql:orders')
+            if order['driver_code']:
+                needed.update(('sql:deliveries', 'sql:drivers'))
+            citations = state['result']['citations']
+            for source_id in ('sql:orders', 'sql:deliveries', 'sql:drivers'):
+                if source_id not in needed:
+                    continue
+                source = valid[source_id]
+                existing = next((c for c in citations if c['source_id'] == source_id and c.get('record_key') == source['record_key']), None)
+                if existing is None:
+                    existing = dict(source, n=len(citations) + 1)
+                    citations.append(existing)
+                if existing['n'] not in order['citations']:
+                    order['citations'].append(existing['n'])
+        except DependencyError:
+            # An unavailable optional lookup leaves the verified order usable.
+            state['result']['limitations'].append('Order zone and driver could not be checked.')
+
+    def add_delivery(state, identity):
+        result = state['result']
+        card = {'key': 'delivery', 'title': 'Delivery record', 'status': 'failed',
+                'summary': 'Delivery records could not be checked.', 'facts': [], 'citations': []}
+        driver_code = delivered_time = None
+
+        def source_for(sources, source_id, ref, locator, record_key):
+            if not isinstance(sources, list):
+                return None
+            expected = {'source_id': source_id, 'type': 'sql', 'ref': ref,
+                        'locator': locator, 'record_key': record_key}
+            return next((s for s in sources if isinstance(s, dict)
+                         and all(s.get(key) == value for key, value in expected.items())), None)
+
+        class DeliveryCall:
+            def resolve(self, _):
+                return provider.delivery_history(identity['system_version'], identity['order_id'])
+
+        try:
+            data = calls.resolve(DeliveryCall(), '', timeout, tool='delivery_history')
+        except DependencyError:
+            data = None
+        if isinstance(data, dict) and data.get('status') == 'not_found':
+            card.update(status='not_found', summary='No delivery record was found for this order.')
+        elif isinstance(data, dict) and data.get('status') == 'found':
+            sources, delivery = data.get('citations'), data.get('delivery')
+            source = source_for(sources, 'sql:deliveries', 'merlion_express.deliveries',
+                                'system_version/order_id/latest', identity)
+            if source and isinstance(delivery, dict):
+                citations = result['citations']
+                existing = next((c for c in citations if all(c.get(k) == source.get(k)
+                                for k in ('source_id', 'type', 'ref', 'locator', 'record_key'))), None)
+                if existing is None:
+                    existing = dict(source, n=len(citations) + 1)
+                    citations.append(existing)
+                facts = []
+                value = delivery.get('delivered_time')
+                if isinstance(value, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}', value):
+                    try:
+                        datetime.fromisoformat(value)
+                    except ValueError:
+                        pass
+                    else:
+                        facts.append(('Recorded delivery time (timezone unverified)', value))
+                        delivered_time = value
+                value = delivery.get('outcome')
+                if isinstance(value, str) and value.upper() in {'DELIVERED', 'FAILED', 'ATTEMPTED', 'FAILED_ATTEMPT', 'RETURNED'}:
+                    facts.append(('Recorded outcome', value.upper()))
+                value = delivery.get('was_late')
+                if type(value) is bool:
+                    facts.append(('Recorded late', 'Yes' if value else 'No'))
+                card.update(status='found', summary='Latest recorded delivery event; the export does not establish a complete attempt history.', facts=facts, citations=[existing['n']])
+                driver = data.get('driver')
+                if isinstance(driver, dict):
+                    driver_id, code = driver.get('driver_id'), driver.get('driver_code')
+                    valid_id = type(driver_id) is int and driver_id > 0
+                    valid_code = isinstance(code, str) and re.fullmatch(r'DRV[0-9]+', code)
+                    driver_source = source_for(sources, 'sql:drivers', 'merlion_express.drivers',
+                                               'driver_id', {'driver_id': driver_id})
+                    if valid_id and valid_code and driver_source and result['order'].get('driver_code') == code:
+                        driver_code = code
+        result['evidence'].append(card)
+
+        class GpsCall:
+            def resolve(self, _):
+                return gps.lookup(driver_code, delivered_time)
+        try:
+            outcome = calls.resolve(GpsCall(), '', timeout, tool='gps')
+        except DependencyError:
+            outcome = {'status': 'failed', 'summary': 'GPS could not be checked in time or is unavailable.', 'citations': []}
+        gps_card = {'key': 'gps', 'title': 'GPS', 'status': outcome['status'], 'summary': outcome['summary'], 'facts': outcome.get('facts', []), 'citations': []}
+        for source in outcome['citations']:
+            entry = dict(source, n=len(result['citations']) + 1)
+            result['citations'].append(entry)
+            gps_card['citations'].append(entry['n'])
+        if outcome.get('version'):
+            state.setdefault('source_versions', {})[outcome['ref']] = outcome['version']
+        result['evidence'].append(gps_card)
+
     def add_evidence(state, identity):
         result = copy.deepcopy(state['result'])
+        rate_fee = None
+        rate_refs = []
         class EvidenceCall:
             def resolve(self, _):
                 return evidence_service.gather(identity, category=state['category'], start_n=len(result['citations']) + 1)
         try:
             bundle = calls.resolve(EvidenceCall(), '', timeout, tool='evidence')
+            late_apology = any(card.pop('_late_apology', False) for card in bundle['evidence'])
             result['evidence'] = bundle['evidence']
             result['citations'].extend(bundle['citations'])
             result['conflicts'] = bundle['conflicts']
@@ -94,11 +242,124 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             state['source_versions'] = bundle['source_versions']
             state['result'] = ComplaintResult.model_validate(result).model_dump()
         except Exception:
+            late_apology = False
             state['result']['limitations'].append('Cached evidence could not be checked; no resolution can be recommended.')
+        add_delivery(state, identity)
+        if hasattr(provider, 'rate_inputs'):
+            class RateCall:
+                def resolve(self, _):
+                    return gather_rate(provider, evidence_service, identity)
+            try:
+                rate = calls.resolve(RateCall(), '', timeout, tool='rate')
+                card = rate['card']
+                for source in rate['citations']:
+                    entry = dict(source, n=len(state['result']['citations']) + 1)
+                    state['result']['citations'].append(entry)
+                    card['citations'].append(entry['n'])
+                state['result']['evidence'].append(card)
+                state.setdefault('source_versions', {}).update(rate['versions'])
+                rate_fee, rate_refs = rate['delivery_fee_sgd'], card['citations']
+            except (DependencyError, KeyError, TypeError, ValueError):
+                state['result']['limitations'].append('Rate inputs could not be verified.')
+        assess_late(state, late_apology, rate_fee, rate_refs)
+        assess_trace(state)
+
+    def add_client_citation(result, row):
+        source = client_citation(row)
+        if not source:
+            return None
+        entry = dict(source, n=len(result['citations']) + 1)
+        result['citations'].append(entry)
+        return entry['n']
+
+    def assess_late(state, guide_verified, rate_fee, rate_refs):
+        """Only recommend the guide's apology where both dates and late flag agree."""
+        result = state['result']
+        if not guide_verified or state.get('category') != 'late' or result.get('conflicts'):
+            return
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
+        order = result.get('order')
+        if not guide or not delivery or not order or not guide['citations'] or not delivery['citations'] or not order['citations']:
+            return
+        facts = dict(delivery['facts'])
+        if facts.get('Recorded late') != 'Yes' or facts.get('Recorded outcome') != 'DELIVERED':
+            return
+        try:
+            promised = datetime.fromisoformat(order['promised_date']).date()
+            delivered = datetime.fromisoformat(facts['Recorded delivery time (timezone unverified)']).date()
+        except (TypeError, ValueError, KeyError):
+            return
+        days = (delivered - promised).days
+        if days < 0:
+            return
+        if days >= 2:
+            if rate_fee is None or not rate_refs:
+                return
+            q14, q16 = add_client_citation(result, 15), add_client_citation(result, 17)
+            if q14 is None or q16 is None:
+                return
+            requires_approval = rate_fee > 50
+            result['recommendation'] = {'action': 'Refund', 'amount_sgd': float(rate_fee),
+                'summary': 'Calculated delivery fee refund; verify payment before acting.',
+                'rationale': 'The recorded delivery is at least two calendar days late; the amount uses the verified rate card and applicable GST.',
+                'approval_required': requires_approval, 'approver': 'Head of CX' if requires_approval else None,
+                'citations': list(dict.fromkeys(guide['citations'] + delivery['citations'] + order['citations'] + rate_refs + [q14, q16]))}
+            if requires_approval:
+                result['limitations'].append('Head of CX approval is required for a refund above S$50.')
+            result['abstention'] = None
+            return
+        result['recommendation'] = {'action': 'Apology only', 'amount_sgd': None,
+            'summary': 'Apologise for the late delivery.',
+            'rationale': 'The recorded late delivery is less than two calendar days after the promised date.',
+            'approval_required': False, 'approver': None,
+            'citations': list(dict.fromkeys(guide['citations'] + delivery['citations'] + order['citations']))}
+        result['abstention'] = None
+
+    def assess_trace(state):
+        result = state['result']
+        order = result.get('order')
+        if not order or result.get('recommendation') or result.get('conflicts'):
+            return
+        candidate = next((c for c in result['candidates'] if c['system_version'] == order['system_version'] and c['order_id'] == order['order_id']), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery'), None)
+        pod = next((c for c in result['evidence'] if c['key'] == 'pod'), None)
+        if not candidate or not order['citations']:
+            return
+        status = candidate.get('status')
+        row = None
+        if status == 'IN_TRANSIT' and delivery and delivery['status'] == 'not_found':
+            try:
+                if datetime.fromisoformat(state['received_date']).date() > datetime.fromisoformat(order['promised_date']).date():
+                    row = 18
+            except (ValueError, TypeError):
+                pass
+        elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] == 'not_found':
+            row = 30
+        if row:
+            rule = add_client_citation(result, row)
+            if rule:
+                result['referral'] = {'summary': 'Refer to customer service for a trace.',
+                                      'citations': list(dict.fromkeys(order['citations'] + [rule]))}
 
     @app.get('/api/health')
     def health():
-        return {'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded', 'features': {'triage': bool(getattr(provider, 'available', False)), 'weekly': bool(getattr(weekly_source, 'available', False)), 'sessions': True, 'semantic_retrieval': False}, 'limitations': ['Structured lookup requires a configured provider.', 'Weekly reporting requires the reviewed aggregate source.']}
+        limitations = []
+        if not getattr(provider, 'available', False):
+            limitations.append('Structured lookup requires a configured provider.')
+        if not getattr(weekly_source, 'available', False):
+            limitations.append('Weekly reporting requires the reviewed aggregate source.')
+        local_index_available = getattr(evidence_service, 'local_index_available', None)
+        return {
+            'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded',
+            'features': {
+                'triage': bool(getattr(provider, 'available', False)),
+                'weekly': bool(getattr(weekly_source, 'available', False)),
+                'sessions': True,
+                'semantic_retrieval': bool(local_index_available and local_index_available()),
+            },
+            'limitations': limitations,
+        }
 
     @app.post('/api/complaints', response_model=ComplaintResult)
     def complaint(body: ComplaintRequest, request: Request):
@@ -110,9 +371,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
         state = initial(body.email_text, provider, timeout, calls, sid)
+        state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
         if state['result']['order']:
+            enrich_order(state)
             order = state['result']['order']
             add_evidence(state, {'system_version': order['system_version'], 'order_id': order['order_id']})
         store.create(state['result']['session_id'], state)
@@ -138,6 +401,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             result.guardrail = {'code': 'PROHIBITED_REQUEST', 'pii_masked': []}
             result.abstention = {'reason': 'This request cannot be processed.'}
             result.recommendation = None
+            result.referral = None
             result.follow_up_answer = None
             result.clarification = None
             result.request_id = new_id('req')
@@ -149,9 +413,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if state.get('source_version') is None and not body.selected_candidate and body.message:
             if order_references(body.message):
                 updated = initial(body.message, provider, timeout, calls, session_id)
+                updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
                 if updated['result']['order']:
+                    enrich_order(updated)
                     order = updated['result']['order']
                     add_evidence(updated, {'system_version': order['system_version'], 'order_id': order['order_id']})
                 updated['messages'] = state['messages'] + [{'role':'user', 'text':'[Order reference provided]'}, {'role':'assistant', 'text':'Order candidates checked; see the result.'}]
@@ -176,45 +442,66 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             batch, received, candidates, _ = validate_source(raw)
             candidates = [c for c in candidates if c.system_version in state.get('order_references', {}).get(str(c.order_id), [])]
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
-            if batch != state['source_version'] or received != state['received_date'] or verified is None:
-                return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
-            # Customer details come from the revalidated order; delivery evidence
-            # supplies the zone and driver for the selected identity.
-            customer, postal = verified_order_fields(raw, verified)
-            evidence = (
-                provider.order_evidence(selected.system_version, selected.order_id)
-                if hasattr(provider, 'order_evidence')
-                else None
+            # Compare the public hints on first selection; old sessions may not have saved them.
+            hints_changed = verified is not None and needs_evidence and any(
+                getattr(offered, field) != getattr(verified, field)
+                for field in ('zone', 'postal_code')
+                if state.get('candidate_hints_complete') or getattr(offered, field) is not None
             )
-            zone = evidence.get('zone') if evidence else None
-            driver_code = evidence.get('driver_code') if evidence else None
+            if batch != state['source_version'] or received != state['received_date'] or verified is None or hints_changed:
+                return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
+            # Revalidated customer details remain separate from operational evidence.
+            customer, postal = verified_order_fields(raw, verified)
+            previous_order = result.order
             result.order = {
                 'system_version': selected.system_version,
                 'order_id': selected.order_id,
                 'customer': customer,
                 'postal_code': postal,
-                'zone': zone,
-                'driver_code': driver_code,
+                # A repeat selection revalidates identity but retains the saved
+                # operational snapshot and its citation references.
+                'zone': previous_order.zone if previous_order else None,
+                'driver_code': previous_order.driver_code if previous_order else None,
                 'promised_date': verified.promised_date,
-                'citations': offered.citations,
+                'citations': previous_order.citations if previous_order else offered.citations,
             }
             result.status = 'partial'
             result.clarification = None
-            result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
+            if result.recommendation is None and result.referral is None:
+                result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         if body.message:
             result.follow_up_answer = 'The question cannot be answered from the saved verified evidence.'
             if not body.selected_candidate:
-                for key, words in [('pod', r'\b(pod|proof of delivery|signature)\b'), ('policy', r'\b(policy|guide|rule)\b'), ('gps', r'\b(gps|location|tracking)\b')]:
+                for key, words in [('pod', r'\b(pod|proof of delivery|signature)\b'), ('policy', r'\b(policy|guide|rule)\b'), ('gps', r'\b(gps|location|tracking)\b'), ('rate', r'\b(rate|charge|pricing|price)\b'), ('delivery', r'\b(delivery record|delivery event)\b'), ('emails', r'\b(email|emails|correspondence)\b')]:
                     if re.search(words, body.message, re.I):
                         card = next((item for item in result.evidence if item.key == key), None)
                         if card:
                             result.follow_up_answer = card.summary
                         break
+                else:
+                    decision_question = re.search(
+                        r'\b(?:resolution|recommend(?:ation|ed)?|refund|apolog(?:y|ise|ize)|trace|refer|next|why|approval|should)\b',
+                        body.message, re.I,
+                    )
+                    if decision_question:
+                        action = result.recommendation.action if result.recommendation else None
+                        outcome = ('apology' if action == 'Apology only' else 'refund' if action == 'Refund'
+                                   else 'trace' if result.referral else 'abstain')
+
+                        class AnswerCall:
+                            def resolve(self, _):
+                                return select_answer(outcome)
+
+                        try:
+                            result.follow_up_answer = calls.resolve(AnswerCall(), '', timeout, tool='answer')
+                        except DependencyError:
+                            result.follow_up_answer = PHRASES[outcome][0]
             if body.selected_candidate:
                 result.clarification = {'question': 'Does your question concern the selected order?', 'hint': 'The message was not interpreted because free text may contain conflicting instructions.'}
         result.recovered, result.messages = False, None
         state['result'] = ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump()
         if body.selected_candidate and needs_evidence:
+            enrich_order(state)
             add_evidence(state, body.selected_candidate.model_dump())
         state['messages'].extend([{'role': 'user', 'text': '[Follow-up withheld]'}, {'role': 'assistant', 'text': 'Follow-up processed; see the saved result.'}])
         if not store.update(session_id, state):
@@ -226,8 +513,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         try:
             return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
                     'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
-        except WeeklyUnavailable as exc:
-            return error(503, 'DEPENDENCY_UNAVAILABLE', str(exc), True)
+        except WeeklyUnavailable:
+            return error(503, 'DEPENDENCY_UNAVAILABLE', 'Weekly reporting is unavailable. Please retry.', retryable=True)
 
     @app.get('/api/weekly', response_model=WeeklyResult)
     def weekly(week_start: str):
@@ -246,7 +533,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
 
 def create_live_app():
-    """Enable structured lookup only after a read-only seeded-orders check."""
+    """Enable each live data source after its independent read-only check."""
     from .sql_provider import MySqlProvider, SqlProviderError, readiness_issue
 
     provider = MySqlProvider()
@@ -256,7 +543,13 @@ def create_live_app():
         # Do not expose credentials or database errors in logs or health output.
         log.warning('Live database readiness: %s', readiness_issue(exc))
         provider = UnavailableProvider()
-    return create_app(provider=provider)
+    weekly_source = MySqlWeeklySource()
+    try:
+        weekly_source.check_ready()
+    except WeeklyUnavailable:
+        log.warning('Live weekly reporting readiness: reporting inputs unavailable.')
+        weekly_source = UnavailableWeeklySource(failed=True)
+    return create_app(provider=provider, weekly_source=weekly_source)
 
 
 app = create_app()

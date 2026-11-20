@@ -1,8 +1,7 @@
 # Review
 
 - **Date-Timestamp**: 2026-11-19 23:14 SGT
-- **From**: Codex, for John Phang (Captain)
-- **To**:
+- **From**: John Phang
     - Ralph (Developer A)
     - Jenn Fang (Developer B)
     - John Phang (Developer C and Captain)
@@ -43,11 +42,11 @@
 ### `docs/01-Plans_Status/Developer-B_tasklist.md`
 
 - **[P1] Close the audit and review the work already built (tasks 1–5, lines 15–19).** Counts, client answers, agreed schemas, the cleaned ER and a validated raw loader are evidenced. PRs #20–22 are merged. Open PR #26 reports stable scratch/live counts of 505 raw rows, 500 cleaned cases and 505 memberships. E should independently check these totals and zero unmapped rows, while B closes or explicitly bounds the GPS/postal and identity checks. [Raw-loader review](pr22-code-and-contract-review_2026-11-19.md) · [PR #26](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/26)
-- **[P2] Finish data tools and weekly acceptance (tasks 6–9, lines 20–23).** C owns candidate lookup and the working POD adapter. B still owns delivery/GPS/rate integration and weekly calculations. PR #26 supplies two proposed count views, but delivery attribution, zone provenance, rates per 100, guide-gap metrics and API exposure need verification. Supply six independent data cases for 24 Nov and compile all owners’ quality findings by 26 Nov. [API catalog](../02-Design/api-catalog_v1.0.md) · [PR #26](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/26)
+- **[P2] Finish data tools and weekly acceptance (tasks 6–9, lines 20–23).** C owns candidate lookup and the working POD adapter. B still owns delivery/GPS/rate integration and weekly calculations. PR #26 supplies two proposed count views, but delivery attribution, zone provenance, rates per 100, guide-gap metrics and API exposure need verification. Supply six independent data cases for 24 Nov and compile all owners’ quality findings by 26 Nov. [API catalog](../02-Design/api-catalog_v1.1.md) · [PR #26](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/26)
 
 ### `docs/01-Plans_Status/Developer-C_tasklist.md`
 
-- **[P1] Deliver one complete policy decision (tasks 3–7, lines 17–21).** HTTP complaint/session routes, live SQL identity, cited POD/policy adapters, SQLite recovery, refusals, architecture and the weekly HTTP boundary are delivered. The service still needs broader request-time retrieval, assessment and answer validation (TOOL-11–13). Implement the smallest case that shows both conflicting sources, the governing rule and a supported recommendation or referral, then exercise missing evidence and refusal. [API catalog](../02-Design/api-catalog_v1.0.md) · [D’s outstanding UI checks](../03-Handoffs/Jeffrey_2026-11-19-real-sql-verification.md)
+- **[P1] Deliver one complete policy decision (tasks 3–7, lines 17–21).** HTTP complaint/session routes, live SQL identity, cited POD/policy adapters, SQLite recovery, refusals, architecture and the weekly HTTP boundary are delivered. The service still needs broader request-time retrieval, assessment and answer validation (TOOL-11–13). Implement the smallest case that shows both conflicting sources, the governing rule and a supported recommendation or referral, then exercise missing evidence and refusal. [API catalog](../02-Design/api-catalog_v1.1.md) · [D’s outstanding UI checks](../03-Handoffs/Jeffrey_2026-11-19-real-sql-verification.md)
 - **[P1] Close Captain and observability gaps (tasks 1–2, 8–9, lines 15–16 and 22–23).** Q01–08, the working 19 Nov replies, five contributor identities, 26 HTTP cases, four refusals and five kill-shot phrasings are evidenced. Ralph’s US$0.3186 is an estimate of A’s usage against the US$50 team budget. John still needs provider usage/credit confirmation, a replayable request trace, review of E’s results, checkpoint submission and pitch/Q&A validation. [Spend log](../04-Testing_Evals/api_spend.md) · [HTTP case handoff](../03-Handoffs/John_2026-11-17-eval-cases-http01-03.md)
 
 ### `docs/02-Design/frontend-ui-contract-draft.md`

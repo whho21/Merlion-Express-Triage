@@ -19,9 +19,9 @@ The AI read all 80 photos and the rate card once for US$0.32 and matched the dat
 ## B — Structured sources (Jenn Fang, 17 Nov)
 
 Read-only checks executed against local MySQL, the supplied Case Log, and GPS.
-Findings are observations; cleaning and application handling below are not yet
-implemented. Detailed methods, limitations, and follow-up findings are in the
-[B audit](jenn-structured-data-audit.md).
+These observations precede cleaning and enrichment. The
+[structured-data audit](../05-Reviews/data_audit_2026-11-16.md#structured-data-sanity)
+covers the input checks, and the next section records the enriched results.
 
 | Problem / observation | Verified evidence | Required handling |
 |---|---|---|
@@ -35,9 +35,6 @@ implemented. Detailed methods, limitations, and follow-up findings are in the
 | Money uses mixed representations | Refunds: 111 numeric, 43 prefix text, 19 suffix text, 332 blank; vouchers: 61 numeric, 444 blank | Parse explicitly using decimal-safe amounts; blanks are not zero |
 | GPS observations conflict | Four same-driver/timestamp groups contain different locations and speeds; eight records involved; no identical observations | Preserve both observations and source-line references; flag conflicts instead of silently selecting one |
 | GPS time alignment is unresolved | Converted SGT hours are 23:00–14:59 versus delivery hours 07:00–22:59; hypothetical +8h raises same-driver proximity within ±60 minutes from 6,359 to 11,834 of 24,802 records | Preserve raw timestamps; keep +8h diagnostic only pending stronger evidence; disclose alignment uncertainty |
-
-These are source observations and proposed safe handling, not implemented
-cleaning or proof that every row is resolved.
 
 ## B — Developer B executed verification
 
@@ -56,22 +53,22 @@ Native MySQL and the repeatable case loaders currently verify:
 | Ambiguous Opened dates after day-first parsing | 0 | Implemented under client Q23 |
 | July Opened cases | 4 | Verified and included |
 | Unknown zones | 5 | Address-town population leaves 5 unresolved |
-| Unknown drivers | 38 | Evidence-backed latest-delivery resolution leaves 38 unresolved |
+| Unknown drivers | 38 | Latest-delivery attribution where available, with resolved case-log codes retained elsewhere |
 | Refund values > S$50 without PN approval | 5 | Conservative guide-gap flag |
 | Refund values > S$50 with PN approval | 14 | Conservative approved flag |
 | COD categories needing evidence | 47 | Not assessed |
 | Late categories needing delivery evidence | 128 | Not assessed |
 
-Run `python database/check_clean_cases.py --database merlion_express`
-for the 12 Developer B reconciliation and edge checks. Rerun both loaders and repeat
-the check before claiming the cleaned dataset is publication-ready.
+Run the [load and enrichment sequence](../../database/new_data_ingestion.md#6-revised-cs-case-workbook)
+before the 12 reconciliation checks. Workbook reloads recompute attribution, so
+repeat the zone and driver enrichment after each load.
 
 Current limitations:
 
 - Delivery/driver joins are implemented for evidence-backed latest deliveries; 38 drivers remain unresolved.
 - Guide-gap fields are conservative classifications, not final compliance decisions.
 - Address-derived zone mapping is incomplete; blank/unrecognized zones remain Unknown.
-- GPS alignment and corporate monthly-count analytics remain unimplemented.
+- GPS time alignment remains conditional. Corporate monthly-account counts lack verified account identifiers.
 - 5 clean cases remain without a reviewed reporting zone.
 - 38 clean cases remain without a resolved driver; 462 currently have evidence-backed or previously resolved driver IDs.
 - 75 clean cases remain without a fully resolved system/order identity.

@@ -7,10 +7,10 @@ Run setup from **`team2_merlion_express/`**, the folder containing `backend/`, `
 | Service | Local address | Current behaviour |
 |---|---|---|
 | MySQL | `127.0.0.1:3306` | Reuse an existing local server; otherwise start the MySQL 8 Compose service with its durable volume. First Docker startup may download the image. |
-| Python API | `http://127.0.0.1:8000` | Complaint submission, follow-up/candidate selection, SQLite recovery, `/api/health`, `/docs` and `/openapi.json`. Live launcher mode connects the MySQL structured provider after checking seeded orders. |
+| Python API | `http://127.0.0.1:8000` | Complaint submission, follow-up/candidate selection, SQLite recovery, `/api/health`, `/docs` and `/openapi.json`. Live launcher mode checks seeded orders and the weekly case tables and views independently. |
 | React/Vite | `http://127.0.0.1:5173` | Existing complaint, weekly and explainer screens, using synthetic mock data by default. |
 
-`/api/health` reports `status: degraded` and per-feature readiness. The default API provider is unavailable; live launcher mode enables triage after a read-only seeded-orders check. Weekly reporting and semantic retrieval remain unavailable without their configured sources. Ordinary order submissions return `503 DEPENDENCY_UNAVAILABLE` with the default provider; no records are fabricated. SQLite persists sanitised workflow state under ignored `output/api/sessions.sqlite3` (override with `CAPSTONE_SESSION_DB`). Requests without an order reference can clarify, and prohibited requests can refuse, without a database/model call.
+`/api/health` reports `status: degraded` and per-feature readiness. The default API provider is unavailable; live launcher mode enables triage after a read-only seeded-orders check. Weekly Insights is enabled when dated canonical cases and both MySQL reporting views are readable. Ordinary order submissions return `503 DEPENDENCY_UNAVAILABLE` with the default provider; no records are fabricated. SQLite persists sanitised workflow state under ignored `output/api/sessions.sqlite3` (override with `CAPSTONE_SESSION_DB`). Requests without an order reference can clarify, and prohibited requests can refuse, without a database/model call.
 
 ## 2. Install prerequisites once
 
@@ -134,6 +134,13 @@ Live API database settings are read from the project-root `.env`, with exported 
 Default `--mysql-mode auto` recognises a MySQL greeting on `127.0.0.1:3306` and reuses that server without Docker, credentials or MySQL command-line tools. This confirms server availability only; verify credentials, schema and row counts separately using the database setup guide. The server must be reachable from the environment running the launcher, including WSL when applicable.
 
 If no local server is found and port 3306 is free, startup checks Docker/Compose and starts the existing MySQL service. An occupied port that does not respond as MySQL blocks startup instead of launching another database over it. `--mysql-mode local` requires the existing server and never falls back to Docker; `--mysql-mode docker` explicitly chooses Compose.
+
+
+### Live evidence and answer settings
+
+Use the [case-log loader](../../database/case_log_loader.md) to prepare weekly reporting. Keep the supplied GPS JSONL and the ingested evidence caches in the checkout. Date-based rate checks use the Singapore Ministry of Manpower public holiday calendar for 2025 and 2026.
+
+The API uses verified evidence and deterministic policy rules by default. Set `CAPSTONE_ANSWER_MODEL` with `OPENAI_API_KEY` and the provider’s `OPENAI_BASE_URL` to enable optional answer phrasing. The model receives only an approved outcome label and chooses from reviewed text. A failed provider call falls back to the deterministic phrasing.
 
 ## 7. Check and start
 

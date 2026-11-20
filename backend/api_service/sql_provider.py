@@ -20,7 +20,8 @@ Honest limits (documented, not hidden):
   the current Asia/Singapore calendar date as `received_date`. Case-log dated
   flows must pass their own date instead of relying on the clock.
 - The provider returns customer and valid postal values to the server; phone
-  and address values stay in MySQL. Public candidates omit these values.
+  stays in MySQL. Address is used only to derive the public operations zone;
+  candidates expose only a masked postal sector.
 - Contact/case-log cross references (TOOL-05 contact_context) are not used as
   automatic matches; that evidence stays out until B reviews it.
 
@@ -35,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -44,7 +46,7 @@ from .service import order_references
 
 REPORT_ZONE = ZoneInfo('Asia/Singapore')
 MAX_CANDIDATES = 50  # validate_source rejects more than 50; fail honestly instead.
-ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code'
+ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code, delivery_address'
 
 
 class SqlProviderError(RuntimeError):
@@ -312,6 +314,46 @@ class MySqlProvider:
             'citations': citations,
         }
 
+    def rate_inputs(self, system_version, order_id):
+        """Read the composite order and latest exported time without returning its address."""
+        if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
+            raise SqlProviderError('invalid rate identity')
+        from database.populate_clean_zones import zone_from_address
+
+        with self._cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.order_date, o.parcel_weight_kg, o.cod_amount, o.delivery_address,
+                       (SELECT d.delivered_time FROM deliveries d
+                        WHERE d.system_version = o.system_version AND d.order_id = o.order_id
+                        ORDER BY d.delivered_time DESC, d.delivery_id DESC LIMIT 1)
+                FROM orders o
+                WHERE o.system_version = %s AND o.order_id = %s
+                LIMIT 2
+                """,
+                (system_version, order_id),
+            )
+            rows = cursor.fetchall()
+        if len(rows) != 1:
+            return None
+        order_date, weight_kg, expected_cod, address, delivered_time = rows[0]
+        zone = zone_from_address(address)
+        in_cbd = None
+        if isinstance(address, str) and address.strip():
+            normalized = ' '.join(address.upper().split())
+            in_cbd = bool(re.search(r'\b(?:RAFFLES PLACE|MARINA|CECIL STREET|SHENTON WAY|TANJONG PAGAR)\b', normalized))
+            if re.search(r'\b(?:SENTOSA|JURONG ISLAND)\b', normalized):
+                zone = 'Sentosa / Jurong Island'
+        return {
+            'identity': {'system_version': system_version, 'order_id': order_id},
+            'order_date': order_date,
+            'weight_kg': weight_kg,
+            'expected_cod': expected_cod,
+            'price_zone': zone,
+            'in_cbd': in_cbd,
+            'delivered_time': delivered_time,
+        }
+
     # -- internals ----------------------------------------------------------
     def _cursor(self):
         try:
@@ -353,14 +395,17 @@ class MySqlProvider:
         return rows
 
     def _candidate(self, row):
-        system_version, order_id, order_date, promised_date, status, customer_name, postal_code = row
+        system_version, order_id, order_date, promised_date, status, customer_name, postal_code, address = row
+        # Reuse the reviewed town mapping; never return the source address.
+        from database.populate_clean_zones import zone_from_address
         identity = {'system_version': system_version, 'order_id': int(order_id)}
-        # Keep SQL values for verified order display; candidate cards omit them.
+        # Keep SQL values for verified order display; the API masks candidate postal codes.
         return {
             **identity,
             'created': order_date.isoformat() if hasattr(order_date, 'isoformat') else str(order_date),
             'promised_date': (promised_date.isoformat() if hasattr(promised_date, 'isoformat') else str(promised_date)) if promised_date is not None else None,
             'status': status,
+            'zone': zone_from_address(address),
             'customer': customer_name if isinstance(customer_name, str) and customer_name.strip() else None,
             'postal_code': postal_code if isinstance(postal_code, str) and len(postal_code) == 6 and postal_code.isascii() and postal_code.isdigit() else None,
             'citation': {
