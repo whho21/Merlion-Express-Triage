@@ -1,9 +1,55 @@
 """Unit tests for the TOOL-05 MySQL provider (fake connection, no live DB)."""
 import unittest
+import os
 from datetime import date, datetime
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from backend.api_service.sql_provider import MySqlProvider, SqlProviderError
+from backend.api_service.sql_provider import MySqlProvider, SqlProviderError, _config, readiness_issue
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_project_dotenv_and_environment_precedence(self):
+        with patch.dict(os.environ, {}, clear=True), patch(
+                'backend.api_service.sql_provider.read_dotenv',
+                return_value={'CAPSTONE_DB_USER': 'local_user',
+                              'CAPSTONE_DB_PASSWORD': 'private-file-value',
+                              'CAPSTONE_DB_PORT': '3307'}) as read:
+            config = _config()
+            self.assertEqual(config['user'], 'local_user')
+            self.assertEqual(config['password'], 'private-file-value')
+            self.assertEqual(config['port'], 3307)
+            self.assertEqual(config['database'], 'merlion_express')
+            self.assertEqual(read.call_args.args[0].name, '.env')
+            with patch.dict(os.environ, {'CAPSTONE_DB_PASSWORD': ''}):
+                self.assertEqual(_config()['password'], '')
+
+    def test_readiness_diagnosis_never_exposes_driver_messages(self):
+        for code, expected in [(1045, 'authentication failed'),
+                               (1049, 'database missing'),
+                               (1146, 'source table missing'),
+                               (9999, 'Seeded orders are unavailable')]:
+            with self.subTest(code=code):
+                driver = RuntimeError('private-host private-user private-password')
+                driver.errno = code
+                wrapped = SqlProviderError('private wrapper')
+                wrapped.__cause__ = driver
+                message = readiness_issue(wrapped)
+                self.assertIn(expected, message)
+                self.assertNotIn('private', message)
+
+    def test_live_factory_logs_safe_authentication_diagnosis(self):
+        from backend.api_service.app import create_live_app
+        driver = RuntimeError('private connection details')
+        driver.errno = 1045
+        failure = SqlProviderError('private wrapper')
+        failure.__cause__ = driver
+        with patch.object(MySqlProvider, 'check_ready', side_effect=failure), \
+             patch('backend.api_service.app.create_app') as create, \
+             self.assertLogs('merlion.api', level='WARNING') as logs:
+            create_live_app()
+        self.assertFalse(create.call_args.kwargs['provider'].available)
+        self.assertIn('authentication failed', logs.output[0])
+        self.assertNotIn('private', logs.output[0])
 
 
 class FakeCursor:
@@ -41,6 +87,27 @@ def provider_with(results, today=date(2026, 11, 17)):
 ORDER_ROW = ('v1', 20095, date(2026, 1, 10), date(2026, 1, 12), 'DELIVERED')
 
 
+class ReadinessTests(unittest.TestCase):
+    def test_seeded_orders_are_read_only(self):
+        provider, cursor = provider_with([(1, '123'), ORDER_ROW])
+        provider.check_ready()
+        self.assertEqual(len(cursor.executed), 2)
+        self.assertTrue(all(sql.startswith('SELECT ') for sql, _ in cursor.executed))
+
+    def test_empty_or_invalid_orders_are_unavailable(self):
+        for results in [[(0, '0'), None], [None]]:
+            with self.subTest(results=results):
+                provider, _ = provider_with(results)
+                with self.assertRaises(SqlProviderError):
+                    provider.check_ready()
+
+    def test_connection_failure_is_unavailable(self):
+        def broken():
+            raise RuntimeError('private database details')
+        with self.assertRaisesRegex(SqlProviderError, '^seeded orders are unavailable$'):
+            MySqlProvider(connection_factory=broken).check_ready()
+
+
 class ResolveTests(unittest.TestCase):
     def test_found_returns_contract_shape(self):
         provider, cursor = provider_with([(250, '12345'), [ORDER_ROW]])
@@ -52,6 +119,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(candidate['system_version'], 'v1')
         self.assertEqual(candidate['order_id'], 20095)
         self.assertEqual(candidate['created'], '2026-01-10')
+        self.assertEqual(candidate['promised_date'], '2026-01-12')
         self.assertEqual(candidate['status'], 'DELIVERED')
         self.assertEqual(candidate['citation']['record_key'], {'system_version': 'v1', 'order_id': 20095})
         self.assertEqual(candidate['citation']['type'], 'sql')
@@ -115,6 +183,11 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0].status, 'DELIVERED')
         self.assertEqual(candidates[0].citations, [1])
+        self.assertEqual(candidates[0].promised_date, '2026-01-12')
+
+    def test_null_promised_date(self):
+        provider, _ = provider_with([(1, '123'), [('v1', 20095, date(2026, 1, 10), None, 'OPEN')]])
+        self.assertIsNone(provider.resolve('order V1-20095')['candidates'][0]['promised_date'])
 
 
 class DeliveryHistoryTests(unittest.TestCase):

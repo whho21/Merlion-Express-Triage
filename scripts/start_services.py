@@ -305,7 +305,10 @@ def main(argv=None) -> int:
         log_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
         print(f"Service logs: {log_dir}", flush=True)
         env = dict(os.environ, PYTHONUNBUFFERED="1", CAPSTONE_FRONTEND_PORT=str(args.frontend_port))
-        api_args = [sys.executable, "-m", "uvicorn", "backend.api_service.app:app", "--host", "127.0.0.1", "--port", str(args.api_port)]
+        api_target = "backend.api_service.app:create_live_app" if args.frontend_mode == "live" else "backend.api_service.app:app"
+        api_args = [sys.executable, "-m", "uvicorn", api_target, "--host", "127.0.0.1", "--port", str(args.api_port)]
+        if args.frontend_mode == "live":
+            api_args.append("--factory")
         if args.reload:
             api_args.extend(["--reload", "--reload-dir", str(ROOT / "backend")])
         api = launch(api_args, ROOT, env, log_dir / "api.log")
@@ -314,15 +317,23 @@ def main(argv=None) -> int:
         if health.get("service") != "merlion-express-api":
             raise RuntimeError("API health returned an unexpected service identity.")
         mark(True, f"API process responding: http://127.0.0.1:{args.api_port}/docs")
-        if not all(health.get("features", {}).get(k) for k in ("triage", "weekly", "sessions")):
-            note("API bootstrap only: complaint, weekly and session capabilities are not all ready.")
-            if not args.no_frontend and args.frontend_mode == "live":
-                raise RuntimeError("Live UI startup blocked: implement triage, weekly and sessions before selecting live mode.")
+        features = health.get("features", {})
+        ready = {"triage": bool(features.get("triage") and features.get("sessions")),
+                 "weekly": bool(features.get("weekly"))}
+        if args.frontend_mode == "live":
+            for name, available in ready.items():
+                mark(available, f"Live {name} flow {'enabled' if available else 'unavailable'}")
+            if not ready["triage"]:
+                note("Triage needs sessions and read access to a seeded orders table; check CAPSTONE_DB_* and database setup.")
+                note(f"Database readiness diagnosis: {log_dir / 'api.log'}")
+            if not args.no_frontend and not any(ready.values()):
+                raise RuntimeError("Live UI startup blocked: no end-to-end flows are ready.")
         if not args.no_frontend:
             env.update(VITE_USE_MOCK="true" if args.frontend_mode == "demo" else "false",
-                       VITE_API_BASE_URL=f"http://127.0.0.1:{args.api_port}")
+                       VITE_API_FEATURES=",".join(name for name, available in ready.items() if available) if args.frontend_mode == "live" else "",
+                       VITE_API_BASE_URL="", VITE_API_PROXY_TARGET=f"http://127.0.0.1:{args.api_port}")
             vite = launch([shutil.which("node"), str(FRONTEND / "node_modules/vite/bin/vite.js"),
-                           "--host", "127.0.0.1", "--port", str(args.frontend_port), "--strictPort"],
+                           "--mode", args.frontend_mode, "--host", "127.0.0.1", "--port", str(args.frontend_port), "--strictPort"],
                           FRONTEND, env, log_dir / "frontend.log")
             children.append(vite)
             wait_http(vite, f"http://127.0.0.1:{args.frontend_port}")

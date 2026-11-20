@@ -33,7 +33,9 @@ All launchers accept the same options:
 | `--frontend-port 5174` | Change frontend port; default `5173`. |
 | `--reload` | Enable API development reload. |
 | `--frontend-mode demo` | Default: synthetic frontend data. |
-| `--frontend-mode live` | Require implemented triage, weekly and session capabilities; currently blocked by the API bootstrap. |
+| `--frontend-mode live` | Use real API flows that are ready; triage requires sessions and a readable, seeded orders table. Weekly is enabled independently. Startup stops if no frontend flow is ready. Configure `CAPSTONE_DB_*` as described in the [provider](../backend/api_service/sql_provider.py); no synthetic fallback is used. |
 | `--help` | Show all options. |
 
 Keep the startup terminal open. Ctrl+C stops the launched API/frontend; Existing MySQL is never stopped; Docker MySQL and its volume also remain available. Logs are under ignored `output/startup/`; startup never installs packages, imports SQL, runs paid extraction or kills unrelated services.
+
+For an existing local MySQL server, put its `CAPSTONE_DB_USER` and `CAPSTONE_DB_PASSWORD` in the project-root `.env`; the Compose defaults may not match your local login. Exported variables override `.env`. If live startup reports no ready flows, its `api.log` includes a credential-free database diagnosis (authentication, missing database/table, schema or access failure). Correct the configuration and rerun startup.

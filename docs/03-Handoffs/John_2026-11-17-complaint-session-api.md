@@ -100,3 +100,15 @@ The workspace virtual environment lacked the optional HTTP test dependency. Veri
 | 2 | D/C | Review the 409/error/privacy choices and source-specific citation rendering; apply the existing per-feature demo/live and retry handoff, then connect the UI. Preserve clarification when the order number is missing, including a free-text continuation path. |
 | 3 | E/C | Extend the five-case starter with owned real-data expectations, restart/failure checks and the shared case schema. The five synthetic cases do not establish the capstone's 20-case acceptance gate. |
 | 4 | C | Complete policy/rate/answer orchestration, durable telemetry/spend and consumer review; attach PR evidence before marking tasklist items verified complete. |
+
+## D update — 19 Nov 2026 (SGT)
+
+Next action 2 (D/C) is done on D's side:
+
+- 409/error/privacy choices reviewed and rendered: friendly messages for `SESSION_CONFLICT`, `SOURCE_CHANGED`, 422, 500, 503 and 504; withheld turn markers are not shown as complaint text; recovery explains why the form is empty. The client confirmed on 19 Nov (Q32) that the pasted email should stay unstored.
+- Source-specific citation keys render without `undefined` (e.g. `V1-20095`, image field locators).
+- Per-feature demo/live and retry handoff applied, and the UI connected: PR [#19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19), merged 18 Nov.
+- Clarification without an order number keeps a free-text reply in the same session.
+- Verified on real SQL with `scripts.run_api_demo --provider sql`: see [Jeffrey_2026-11-19-real-sql-verification.md](Jeffrey_2026-11-19-real-sql-verification.md).
+
+Open for C (from the client's 19 Nov answers): a "Refer to CS" outcome for Q17/Q29 and an optional linked-case field for Q33 — proposed in [contract §6.3](../02-Design/frontend-ui-contract-draft.md).

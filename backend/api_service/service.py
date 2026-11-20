@@ -127,6 +127,11 @@ def validate_source(raw):
                 raise ValueError()
             if not eligible(created, received):
                 continue
+            promised_date = item.get('promised_date')
+            if promised_date is not None:
+                if not isinstance(promised_date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', promised_date):
+                    raise ValueError('invalid promised date')
+                date.fromisoformat(promised_date)
             n = len(citations) + 1
             citations.append(Citation(n=n, source_id=source['source_id'], type='sql', ref=source['ref'], locator=source['locator'], record_key=source['record_key']))
             status = item.get('status')
@@ -136,6 +141,7 @@ def validate_source(raw):
                 system_version=version,
                 order_id=number,
                 created=item['created'],
+                promised_date=promised_date,
                 status=status,
                 evidence_for='Eligible source record predates the complaint.',
                 citations=[n],
@@ -197,7 +203,7 @@ def initial(text, provider, timeout, calls, session_id=None):
             result.abstention = {'reason': 'The order identity is ambiguous.'}
         elif len(candidates) == 1:
             result.status = 'partial'
-            result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': None, 'citations': candidates[0].citations}
+            result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
             result.abstention = {'reason': 'No eligible order was found in the supplied records.'}
