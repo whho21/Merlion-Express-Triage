@@ -5,8 +5,12 @@
 
 Reads the local logs in output/unstructured/ (git-ignored): manifest.json, image_manifest.json, spend_log.jsonl
 and telemetry.jsonl. Copies ONLY allow-listed fields: counts, dates, versions, statuses, issue codes, tokens and
-costs. It never copies email text, names, addresses, phone numbers, file fingerprints or record ids. As a last
-guard the page is scanned for email addresses and phone-like numbers and is not written if any are found.
+costs. It never copies email text, names, addresses, phone numbers, file fingerprints or record ids.
+Every value it does copy is checked first: a word must be a label A's code itself writes (tool, model, version,
+status, category, flag or code below), a date must be a real date and a count must be a number. Anything else is
+shown as "other" / "unknown" / "—", never as the log's text, so a broken or tampered log cannot put a name on the
+page and cannot stop the page being built. As a last guard the page is scanned for email addresses and phone-like
+numbers and is not written if any are found.
 """
 from __future__ import annotations
 
@@ -16,9 +20,11 @@ import re
 import statistics
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional
+
+from . import emails, llm, masking, pod, policy, ratecard
 
 SGT = timezone(timedelta(hours=8))
 TEAM_BUDGET_USD = 50.0
@@ -65,16 +71,39 @@ HOW_MADE = [
 # (backend/api_service/evidence.py).
 APP_READS = ["pod_records.jsonl", "image_manifest.json", "policy_chunks.jsonl", "manifest.json"]
 
+# The only words the page may copy from a log: the labels A's code writes. Taken from the code where it has a
+# constant, so a version bump needs no change here. A label that is not listed is shown as "other".
+KNOWN_TOOLS = frozenset({"extract_images", "build_index", "pod_extract", "ratecard_extract", "embed_index",
+                         "embed_query", "search_emails", "search_policy"})
+KNOWN_MODELS = frozenset(llm.PRICES_USD_PER_MTOK) | {"local-tfidf-chargram-v1"}  # local_embed.MODEL_NAME (needs numpy)
+KNOWN_VERSIONS = frozenset({emails.PARSER_VERSION, policy.PARSER_VERSION, pod.PROMPT_VERSION, ratecard.PROMPT_VERSION})
+KNOWN_STATUSES = frozenset({"ok", "partial", "failed", "found", "not_found", "ambiguous"})
+KNOWN_CATEGORIES = frozenset(emails.CATEGORIES)
+KNOWN_PII = frozenset(name for name, _pattern, _mask in masking.MASK_RULES)
+# Summary flags are the part before ":" (extract_images.py), e.g. "low_confidence:driver" -> "low_confidence".
+KNOWN_FLAGS = frozenset({"cod_conflict_with_sql", "remark_contradicts_signature", "remark_contradicts_receiver",
+                         "signature_absent_verify_by_eye", "order_ref_differs_from_file_name", "lookalike_repaired",
+                         "low_confidence", "model_unreadable", "sql_mismatch", "file_name_not_POD_vN_order"})
+KNOWN_CODES = frozenset({
+    "MISSING_HEADER", "EMPTY_BODY", "NO_BODY", "BAD_HEADER_LINE", "DATE_NO_TIMEZONE", "BAD_DATE", "UNCLASSIFIED",
+    "NO_ORDER_NUMBER", "MULTIPLE_ORDER_NUMBERS", "NOT_UTF8", "UNSUPPORTED_FORMAT", "BAD_XLSX", "EMPTY_SOURCE",
+    "SOURCE_MISSING", "SURCHARGE_SIGN_MISSING", "PRICE_UNREADABLE", "NO_EFFECTIVE_DATE", "NO_RATES",
+    "MODEL_UNREADABLE", "BAD_MODE", "INDEX_MISSING", "INDEX_CORRUPT", "INDEX_STALE", "INDEX_WRITE_FAILED", "NO_FAISS",
+    "NO_EMBEDDER", "NETWORK", "NO_API_KEY", "BAD_RESPONSE"})
+HTTP_CODE_RE = re.compile(r"HTTP_\d{3}")  # llm.py: HTTP_<status>
+OTHER = "other"
+
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?<![\d.])(?:\+?65[ -]?)?[689]\d{3}[ -]?\d{4}(?![\d.])")
 
 
 def _load_json(path: Path) -> Optional[Dict[str, Any]]:
-    """Read a JSON file, or None if it is missing or unreadable."""
+    """Read a JSON object from a file, or None if it is missing, unreadable or not an object."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return data if isinstance(data, dict) else None
 
 
 def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
@@ -112,12 +141,55 @@ def _num(value: Any) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _counts(mapping: Any) -> str:
-    """Format a {name: count} dict as 'name 3, other 1' using only numeric counts."""
-    if not isinstance(mapping, dict):
+def _int(value: Any) -> str:
+    """A count as text, or '—' if the log does not hold a number there."""
+    number = _num(value)
+    return str(int(number)) if number is not None else "—"
+
+
+def _dict(value: Any) -> Dict[str, Any]:
+    """value if it is a dict, else {} (a broken log must not stop the page)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value: Any) -> List[Any]:
+    """value if it is a list, else []."""
+    return value if isinstance(value, list) else []
+
+
+def _label(value: Any, known: FrozenSet[str]) -> str:
+    """value if it is one of the labels A's code writes, '—' if missing, else 'other'. Log text is never copied
+    as-is."""
+    if value is None:
         return "—"
-    parts = [f"{k} {int(v)}" for k, v in sorted(mapping.items()) if isinstance(k, str) and _num(v) is not None]
-    return ", ".join(parts) or "—"
+    return value if isinstance(value, str) and value in known else OTHER
+
+
+def _code(value: Any) -> str:
+    """An issue or error code A's code writes (incl. HTTP_<status>), else 'other'."""
+    if isinstance(value, str) and (value in KNOWN_CODES or HTTP_CODE_RE.fullmatch(value)):
+        return value
+    return OTHER
+
+
+def _date(value: Any) -> str:
+    """A YYYY-MM-DD date, or 'unknown' if it is missing or not a real date (e.g. an undated price list)."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return "unknown"
+
+
+def _counts(mapping: Any, known: FrozenSet[str]) -> str:
+    """Format a {label: count} dict as 'late 3, ok 1' using only numeric counts. Labels A's code does not write
+    are added up under 'other', so the totals stay right without copying the unknown text."""
+    totals: Counter = Counter()
+    for key, value in _dict(mapping).items():
+        if _num(value) is not None:
+            totals[_label(key, known)] += int(value)
+    return ", ".join(f"{k} {n}" for k, n in sorted(totals.items())) or "—"
 
 
 def _plural(count: int, word: str) -> str:
@@ -125,14 +197,13 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}" + ("" if count == 1 else "s")
 
 
-def _issue_codes(files: List[Dict[str, Any]]) -> Counter:
+def _issue_codes(files: List[Any]) -> Counter:
     """Count issue codes across manifest entries (codes only, never the messages)."""
     codes: Counter = Counter()
     for entry in files:
-        for issue in entry.get("issues") or []:
-            code = issue.get("code") if isinstance(issue, dict) else None
-            if isinstance(code, str) and re.fullmatch(r"[A-Z_]{2,60}", code):
-                codes[code] += 1
+        for issue in _list(_dict(entry).get("issues")):
+            if isinstance(issue, dict) and issue.get("code") is not None:
+                codes[_code(issue.get("code"))] += 1
     return codes
 
 
@@ -144,14 +215,17 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
     spend = _load_jsonl(out_dir / "spend_log.jsonl")
     telemetry = _load_jsonl(out_dir / "telemetry.jsonl")
 
-    ingest_sum = ingest.get("summary") or {}
-    email_sum = ingest_sum.get("emails") or {}
-    policy_sum = ingest_sum.get("policy") or {}
-    image_sum = images.get("summary") or {}
-    pod_sum = image_sum.get("pod") or {}
-    card_sum = image_sum.get("ratecard") or {}
-    parsers = ingest.get("parsers") or {}
-    prompts = images.get("prompts") or {}
+    # Every value below goes through _label / _code / _date / _int / _sgt / _num before it reaches the page.
+    ingest_sum = _dict(ingest.get("summary"))
+    email_sum = _dict(ingest_sum.get("emails"))
+    policy_sum = _dict(ingest_sum.get("policy"))
+    image_sum = _dict(images.get("summary"))
+    pod_sum = _dict(image_sum.get("pod"))
+    card_sum = _dict(image_sum.get("ratecard"))
+    parsers = _dict(ingest.get("parsers"))
+    prompts = _dict(images.get("prompts"))
+    ingest_files = _list(ingest.get("files"))
+    image_files = _list(images.get("files"))
     index_runs = [r for r in spend if r.get("tool") == "build_index"]
     image_runs = [r for r in spend if r.get("tool") == "extract_images"]
     paid_image_runs = [r for r in image_runs if (_num(r.get("paid_calls")) or 0) > 0]
@@ -160,31 +234,38 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
     def built(path: str) -> bool:
         return (out_dir / path).exists()
 
+    def version(mapping: Dict[str, Any], key: str) -> str:
+        return _label(mapping.get(key), KNOWN_VERSIONS)
+
     ingest_when = _sgt(ingest.get("run_at"))
     images_when = _sgt(images.get("run_at"))
     first_paid = _sgt(paid_image_runs[0].get("run_at")) if paid_image_runs else "—"
     index_when = _sgt(index_runs[-1].get("run_at")) if index_runs else "—"
-    index_model = index_runs[-1].get("model") if index_runs else "—"
-    image_model = image_sum.get("model") or "—"
+    index_model = _label(index_runs[-1].get("model"), KNOWN_MODELS) if index_runs else "—"
+    image_model = _label(image_sum.get("model"), KNOWN_MODELS)
+    emails_read = _int(email_sum.get("files"))
+    pods_read = _int(pod_sum.get("images"))
+    pods_match = _int(pod_sum.get("all_key_fields_match_sql"))
+    chunks = _int(policy_sum.get("chunks"))
 
     results = {
-        "emails.jsonl": (f"parser `{parsers.get('emails', '—')}`", ingest_when,
-                         f"{email_sum.get('files', 0)} emails: {_counts(email_sum.get('status'))}", "free"),
-        "policy_chunks.jsonl": (f"parser `{parsers.get('policy', '—')}`", ingest_when,
-                                f"{policy_sum.get('chunks', 0)} chunks from {policy_sum.get('files', 0)} file: "
-                                f"{_counts(policy_sum.get('status'))}", "free"),
-        "manifest.json": ("—", ingest_when, f"{len(ingest.get('files') or [])} lines", "free"),
-        "pod_records.jsonl": (f"`{image_model}`, prompt `{prompts.get('pod', '—')}`",
+        "emails.jsonl": (f"parser `{version(parsers, 'emails')}`", ingest_when,
+                         f"{emails_read} emails: {_counts(email_sum.get('status'), KNOWN_STATUSES)}", "free"),
+        "policy_chunks.jsonl": (f"parser `{version(parsers, 'policy')}`", ingest_when,
+                                f"{chunks} chunks from {_int(policy_sum.get('files'))} file: "
+                                f"{_counts(policy_sum.get('status'), KNOWN_STATUSES)}", "free"),
+        "manifest.json": ("—", ingest_when, f"{len(ingest_files)} lines", "free"),
+        "pod_records.jsonl": (f"`{image_model}`, prompt `{version(prompts, 'pod')}`",
                               f"first paid read {first_paid}; rebuilt from saved answers {images_when}",
-                              f"{pod_sum.get('images', 0)} photos: {_counts(pod_sum.get('status'))}; "
-                              f"key fields match the database {pod_sum.get('all_key_fields_match_sql', 0)} "
-                              f"of {pod_sum.get('images', 0)}",
+                              f"{pods_read} photos: {_counts(pod_sum.get('status'), KNOWN_STATUSES)}; "
+                              f"key fields match the database {pods_match} of {pods_read}",
                               f"US${image_cost:.4f} for all 81 photos"),
-        "rate_cards.jsonl": (f"`{image_model}`, prompt `{prompts.get('ratecard', '—')}`",
+        "rate_cards.jsonl": (f"`{image_model}`, prompt `{version(prompts, 'ratecard')}`",
                              f"first paid read {first_paid}; rebuilt from saved answers {images_when}",
-                             f"{card_sum.get('images', 0)} photo: {_counts(card_sum.get('status'))}",
+                             f"{_int(card_sum.get('images'))} photo: "
+                             f"{_counts(card_sum.get('status'), KNOWN_STATUSES)}",
                              "included above"),
-        "image_manifest.json": ("—", images_when, f"{len(images.get('files') or [])} lines", "free"),
+        "image_manifest.json": ("—", images_when, f"{len(image_files)} lines", "free"),
         "index/ (search index)": (f"`{index_model}`", index_when,
                                   f"rebuilt {len(index_runs)} times", "free"),
     }
@@ -208,6 +289,16 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
         if not built(name.split(" ")[0]):
             when, result = "not built yet", "—"
         lines.append(f"| `{name}` | `{command}` | {source} | {what} | {model} | {when} | {result} | {cost} |")
+    pii: Counter = Counter()
+    for kind, count in _dict(email_sum.get("pii_detected")).items():
+        if _num(count) is not None:
+            pii[_label(kind, KNOWN_PII)] += int(count)
+    flags: Counter = Counter()
+    for flag, count in _dict(pod_sum.get("flags")).items():
+        if _num(count) is not None:
+            flags[_label(flag, KNOWN_FLAGS)] += int(count)
+    # An undated price list has effective_from None: show "unknown" for it, not a crash (PR #43 review).
+    price_dates = ", ".join(_date(d) for d in _list(card_sum.get("effective_from"))) or "—"
     lines += [
         "",
         "Order to run them: `ingest` → `extract_images` (paid; reuses saved answers, so a rerun costs US$0) →",
@@ -218,26 +309,23 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
         "",
         "## 2. Checks on the results",
         "",
-        f"- **Emails:** {email_sum.get('files', 0)} read. Complaint types: {_counts(email_sum.get('category'))}.",
-        f"- **Emails with an order number:** {email_sum.get('with_order_number', 0)} of {email_sum.get('files', 0)}."
-        f" Company accounts: {email_sum.get('corporate', 0)}.",
+        f"- **Emails:** {emails_read} read. Complaint types: "
+        f"{_counts(email_sum.get('category'), KNOWN_CATEGORIES)}.",
+        f"- **Emails with an order number:** {_int(email_sum.get('with_order_number'))} of {emails_read}."
+        f" Company accounts: {_int(email_sum.get('corporate'))}.",
         # Count first ("34 block numbers"), so the line never looks like an address ("block 34") to a masker.
-        "- **Personal data found in emails (counts only):** " + (", ".join(
-            f"{int(v)} {k} numbers" for k, v in sorted((email_sum.get("pii_detected") or {}).items())
-            if isinstance(k, str) and _num(v) is not None) or "none") + ".",
-        f"- **Resolution Guide:** {policy_sum.get('chunks', 0)} chunks.",
-        f"- **Delivery photos:** key fields match the database {pod_sum.get('all_key_fields_match_sql', 0)} of "
-        f"{pod_sum.get('images', 0)}.",
-        f"- **Price list:** effective from {', '.join(card_sum.get('effective_from') or ['—'])}.",
+        "- **Personal data found in emails (counts only):** "
+        + (", ".join(f"{n} {kind} numbers" for kind, n in sorted(pii.items())) or "none") + ".",
+        f"- **Resolution Guide:** {chunks} chunks.",
+        f"- **Delivery photos:** key fields match the database {pods_match} of {pods_read}.",
+        f"- **Price list:** effective from {price_dates}.",
     ]
-    flags = pod_sum.get("flags") if isinstance(pod_sum.get("flags"), dict) else {}
-    codes = _issue_codes(list(ingest.get("files") or []) + list(images.get("files") or []))
+    codes = _issue_codes(ingest_files + image_files)
     if flags or codes:
         lines += ["", "**Warnings the code found** (for a person or the app to look at):", "",
                   "| Code | How many | What it means |", "|---|---|---|"]
         for code, count in sorted(flags.items()):
-            if isinstance(code, str) and _num(count) is not None:
-                lines.append(f"| `{code}` | {_plural(int(count), 'photo')} | {EXPLAIN.get(code, '—')} |")
+            lines.append(f"| `{code}` | {_plural(count, 'photo')} | {EXPLAIN.get(code, '—')} |")
         for code, count in sorted(codes.items()):
             lines.append(f"| `{code}` | {_plural(count, 'file')} | {EXPLAIN.get(code, '—')} |")
 
@@ -249,7 +337,7 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
         cost = _num(row.get("est_cost_usd"))
         total += cost or 0
         lines.append("| {} | `{}` | `{}` | {} | {} | {} | {} | {} |".format(
-            _sgt(row.get("run_at")), row.get("tool", "—"), row.get("model", "—"),
+            _sgt(row.get("run_at")), _label(row.get("tool"), KNOWN_TOOLS), _label(row.get("model"), KNOWN_MODELS),
             int(_num(row.get("paid_calls")) or 0), int(_num(row.get("cache_hits")) or 0),
             f"{int(_num(row.get('prompt_tokens')) or 0):,}", f"{int(_num(row.get('completion_tokens')) or 0):,}",
             f"{cost:.4f}" if cost is not None else "free (local)"))
@@ -262,26 +350,25 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
     lines += ["", "## 4. Tool activity (every search, lookup and photo read)", ""]
     tools: Dict[str, List[Dict[str, Any]]] = {}
     for row in telemetry:
-        tool = row.get("tool")
-        if isinstance(tool, str) and re.fullmatch(r"[a-z_]{2,40}", tool):
-            tools.setdefault(tool, []).append(row)
+        tools.setdefault(_label(row.get("tool"), KNOWN_TOOLS), []).append(row)
     if tools:
-        stamps = [_sgt(r.get("ts")) for r in telemetry if r.get("ts")]
-        lines += [f"{len(telemetry)} log lines, {stamps[0]} to {stamps[-1]}.", "",
+        stamps = [s for s in (_sgt(r.get("ts")) for r in telemetry) if s != "—"]
+        span = f", {stamps[0]} to {stamps[-1]}" if stamps else ""
+        lines += [f"{len(telemetry)} log lines{span}.", "",
                   "| Tool | Calls | Result | Why it failed | Typical time (ms) | Tokens | Cost (US$) |",
                   "|---|---:|---|---|---:|---:|---:|"]
         failure_codes: Counter = Counter()
         for tool, rows in sorted(tools.items()):
             statuses = Counter(r.get("status") for r in rows if isinstance(r.get("status"), str))
-            # Error codes only (e.g. HTTP_429); free-text error messages are never copied.
-            errors = Counter(r.get("error") for r in rows if r.get("status") == "failed"
-                             and isinstance(r.get("error"), str) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,40}", r["error"]))
+            # Known error codes only (e.g. HTTP_429); free-text error messages are counted as "other", never copied.
+            errors = Counter(_code(r.get("error")) for r in rows
+                             if r.get("status") == "failed" and r.get("error") is not None)
             failure_codes.update(errors)
             times = [_num(r.get("latency_ms")) for r in rows if _num(r.get("latency_ms")) is not None]
             tokens = sum((_num(r.get("prompt_tokens")) or 0) + (_num(r.get("completion_tokens")) or 0) for r in rows)
             cost = sum(_num(r.get("cost_usd")) or 0 for r in rows)
             why = ", ".join(f"`{c}` {n}" for c, n in sorted(errors.items())) or "—"
-            lines.append(f"| `{tool}` | {len(rows)} | {_counts(dict(statuses))} | {why} | "
+            lines.append(f"| `{tool}` | {len(rows)} | {_counts(dict(statuses), KNOWN_STATUSES)} | {why} | "
                          f"{int(statistics.median(times)) if times else '—'} | {int(tokens):,} | {cost:.4f} |")
         lines += ["", "Photo reads (`pod_extract`, `ratecard_extract`) include reruns that reused saved answers, "
                       "which take 0 ms and cost nothing."]

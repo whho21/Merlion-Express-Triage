@@ -22,7 +22,7 @@ python -m backend.unstructured.build_index                    # vector index (SQ
 python -m backend.unstructured.evals                          # A's 21 eval cases: PASS / FAIL / PENDING
 python -m backend.unstructured.ask                            # type a question, see the rule + emails and the search method
 python -m backend.unstructured.run_log                        # rewrite the run log page (no customer data), free
-python -m unittest discover -s backend/unstructured/tests -t .   # 127 unit tests, synthetic data, no network
+python -m unittest discover -s backend/unstructured/tests -t .   # 131 unit tests, synthetic data, no network
 ```
 
 ## Run log: how each file was made
@@ -32,6 +32,10 @@ command that made it, what it was made from, the model or parser version, when i
 counts, the checks (photos vs the database: 80 of 80) and the cost, plus every AI run and a summary of tool calls.
 It has **no customer data**: `run_log.py` copies only counts, dates, versions, statuses, error codes, tokens and
 costs from the local logs, then refuses to write the page if it finds an email address or phone-like number.
+Every word it copies must be a label A's code itself writes (tools, models, versions, statuses, categories, flags,
+codes: the `KNOWN_*` lists in `run_log.py`); anything else shows as `other`, a missing or bad date as `unknown`,
+and a non-number count as `—`, so a broken log can neither put a name on the page nor stop the page being built.
+Add a label to its `KNOWN_*` list when the code starts writing a new one.
 The raw logs (`manifest.json`, `image_manifest.json`, `spend_log.jsonl`, `telemetry.jsonl`) stay in
 `output/unstructured/`, which git ignores.
 
