@@ -20,7 +20,8 @@ Honest limits (documented, not hidden):
   the current Asia/Singapore calendar date as `received_date`. Case-log dated
   flows must pass their own date instead of relying on the clock.
 - The provider returns customer and valid postal values to the server; phone
-  and address values stay in MySQL. Public candidates omit these values.
+  stays in MySQL. Address is used only to derive the public operations zone;
+  candidates expose only a masked postal sector.
 - Contact/case-log cross references (TOOL-05 contact_context) are not used as
   automatic matches; that evidence stays out until B reviews it.
 
@@ -44,7 +45,7 @@ from .service import order_references
 
 REPORT_ZONE = ZoneInfo('Asia/Singapore')
 MAX_CANDIDATES = 50  # validate_source rejects more than 50; fail honestly instead.
-ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code'
+ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code, delivery_address'
 
 
 class SqlProviderError(RuntimeError):
@@ -353,14 +354,17 @@ class MySqlProvider:
         return rows
 
     def _candidate(self, row):
-        system_version, order_id, order_date, promised_date, status, customer_name, postal_code = row
+        system_version, order_id, order_date, promised_date, status, customer_name, postal_code, address = row
+        # Reuse the reviewed town mapping; never return the source address.
+        from database.populate_clean_zones import zone_from_address
         identity = {'system_version': system_version, 'order_id': int(order_id)}
-        # Keep SQL values for verified order display; candidate cards omit them.
+        # Keep SQL values for verified order display; the API masks candidate postal codes.
         return {
             **identity,
             'created': order_date.isoformat() if hasattr(order_date, 'isoformat') else str(order_date),
             'promised_date': (promised_date.isoformat() if hasattr(promised_date, 'isoformat') else str(promised_date)) if promised_date is not None else None,
             'status': status,
+            'zone': zone_from_address(address),
             'customer': customer_name if isinstance(customer_name, str) and customer_name.strip() else None,
             'postal_code': postal_code if isinstance(postal_code, str) and len(postal_code) == 6 and postal_code.isascii() and postal_code.isdigit() else None,
             'citation': {

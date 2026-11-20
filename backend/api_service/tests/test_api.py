@@ -66,13 +66,17 @@ class ApiTests(unittest.TestCase):
             def resolve(self, text):
                 raw = super().resolve(text)
                 for item in raw['candidates']:
-                    item.update(customer='Synthetic Person', postal_code='012345')
+                    item.update(customer='Synthetic Person', postal_code='012345', zone='East', delivery_address='Private address')
                 return raw
         client = TestClient(create_app(WithDetails(), self.path))
         ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
         self.assertIsNone(ambiguous['order'])
         self.assertNotIn('Synthetic Person', str(ambiguous))
         self.assertNotIn('012345', str(ambiguous))
+        self.assertNotIn('Private address', str(ambiguous))
+        self.assertEqual([(c['zone'], c['postal_code']) for c in ambiguous['candidates']],
+                         [('East', '01****'), ('East', '01****')])
+        self.assertEqual(client.get(f"/api/sessions/{ambiguous['session_id']}").json()['candidates'], ambiguous['candidates'])
         selected = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
         self.assertEqual(selected['order']['customer'], 'Synthetic Person')
         self.assertEqual(selected['order']['postal_code'], '012345')
@@ -83,6 +87,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(direct['order']['customer'], 'Synthetic Person')
         self.assertEqual(direct['order']['postal_code'], '012345')
         client.close()
+
+    def test_invalid_candidate_display_values_are_null(self):
+        class InvalidCandidate(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                raw['candidates'][0].update(zone='Private address', postal_code='１２３４５６')
+                raw['candidates'][1].update(zone=['East'], postal_code='12345')
+                return raw
+        with TestClient(create_app(InvalidCandidate(), self.path)) as client:
+            result = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+            self.assertEqual([(c['zone'], c['postal_code']) for c in result['candidates']],
+                             [(None, None), (None, None)])
+            self.assertNotIn('Private address', str(result))
 
     def test_order_operational_facts_and_citations_in_all_lookup_paths(self):
         class Operational(Provider):
