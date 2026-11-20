@@ -26,6 +26,7 @@ MASK_RULES: List[Tuple[str, "re.Pattern[str]", str]] = [
 
 
 def _apply(rules: List[Tuple[str, Pattern[str], str]], text: str, counts: Dict[str, int]) -> str:
+    """Apply each (name, pattern, replacement) rule in order and add each rule's match count to `counts`."""
     for name, pattern, replacement in rules:
         text, n = pattern.subn(replacement, text)
         if n:

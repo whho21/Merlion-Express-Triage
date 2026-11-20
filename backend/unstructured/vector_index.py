@@ -83,16 +83,21 @@ CREATE TABLE IF NOT EXISTS embedding_cache (key TEXT PRIMARY KEY, model TEXT NOT
 
 
 class VectorUnavailable(Exception):
+    """The vector side cannot be used. `code` says why (NO_FAISS, INDEX_MISSING, INDEX_STALE, INDEX_CORRUPT, EMBED_*);
+    hybrid search then falls back to keyword."""
     def __init__(self, code: str, message: str):
+        """Keep the reason code with the message."""
         super().__init__(message)
         self.code = code
 
 
 def index_dir(out_dir: Path) -> Path:
+    """The folder that holds the index files."""
     return out_dir / "index"
 
 
 def _sha(data: bytes) -> str:
+    """SHA-256 of some bytes, as hex."""
     return hashlib.sha256(data).hexdigest()
 
 
@@ -111,11 +116,13 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 
 def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
+    """Read a JSON-lines file into a list of dicts."""
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
 
 def _sources_sha(out_dir: Path) -> str:
+    """One checksum over the ingest outputs. If it changes, the index is stale."""
     h = hashlib.sha256()
     for name in SOURCE_FILES:
         path = out_dir / name
@@ -125,10 +132,12 @@ def _sources_sha(out_dir: Path) -> str:
 
 
 def email_key(record: Dict[str, Any]) -> str:
+    """Index key for an email: its source_id."""
     return record["source_id"]
 
 
 def policy_key(chunk: Dict[str, Any]) -> str:
+    """Index key for a guide chunk: its file plus locator."""
     return f"{chunk['ref']}|{chunk['locator']}"
 
 
@@ -159,16 +168,19 @@ def collect_chunks(out_dir: Path) -> List[Dict[str, Any]]:
 
 
 def _embed_key(model: str, text: str) -> str:
+    """Cache key for one text embedded with one model."""
     return hashlib.sha256(f"{model}\n{text}".encode("utf-8")).hexdigest()
 
 
 def _normalise(matrix: "np.ndarray") -> "np.ndarray":
+    """Scale each row to length 1, so inner product equals cosine similarity. Zero rows stay zero."""
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     norms[norms == 0] = 1.0
     return (matrix / norms).astype("float32")
 
 
 def is_local(model: str) -> bool:
+    """True for the free local embedder (model names starting 'local-')."""
     return (model or "").startswith("local-")
 
 
@@ -257,6 +269,8 @@ class VectorIndex:
     """A loaded index. Every way the files can be damaged ends in VectorUnavailable, never a raw FAISS/SQLite error."""
 
     def __init__(self, folder: Path):
+        """Open the index in `folder` and check it fully (version, metadata, checksums, vector count). Any problem
+        raises VectorUnavailable."""
         self.folder = folder
         try:
             con = sqlite3.connect(folder / DB_NAME)
@@ -300,6 +314,8 @@ class VectorIndex:
 
     def search(self, query: str, embedder: Embedder, *, kind: Optional[str] = None,
                min_similarity: Optional[float] = None) -> List[Tuple[float, Dict[str, Any]]]:
+        """Hits for a query as (similarity, chunk row), best first. The query is privacy-guarded before embedding; hits
+        of another kind or below the similarity cutoff are dropped."""
         if min_similarity is None:
             min_similarity = self.min_similarity
         masked = privacy_guard(query)[0]  # same guard as the indexed text; names/addresses never reach the embedder
@@ -351,6 +367,7 @@ def make_embedder(out_dir: Path, tool: str, model: Optional[str] = None) -> Tupl
     cfg = {**cfg, "embed_model": model}
 
     def embed(texts: List[str]) -> Tuple[List[List[float]], Dict[str, int]]:
+        """Embed texts with the API model. Text is privacy-guarded here, right before it leaves the machine."""
         guarded = [privacy_guard(t)[0] for t in texts]  # last line of defence: this is where text leaves the machine
         try:
             return llm.embed_texts(guarded, api_key=cfg["api_key"], model=cfg["embed_model"], base_url=cfg["base_url"],

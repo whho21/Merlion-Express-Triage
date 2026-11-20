@@ -20,6 +20,8 @@ from .extract_images import record_spend
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Build or refresh the vector index from the ingest outputs, log any spend and print a summary. Returns 2 if the
+    index cannot be built."""
     parser = argparse.ArgumentParser(description="Build A's SQLite + FAISS vector index.")
     parser.add_argument("--out", type=Path, default=Path("output") / "unstructured")
     args = parser.parse_args(argv)

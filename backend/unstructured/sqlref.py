@@ -19,6 +19,7 @@ Key = Tuple[str, int]
 
 
 def _rows(sql_text: str) -> Dict[str, List[Dict[str, str]]]:
+    """Read the INSERT rows of a MySQL dump into {table: [row dicts]}, without a database server."""
     tables: Dict[str, List[Dict[str, str]]] = defaultdict(list)
     current: Optional[str] = None
     columns: List[str] = []
@@ -39,11 +40,15 @@ def _rows(sql_text: str) -> Dict[str, List[Dict[str, str]]]:
 
 
 class Reference:
+    """The SQL facts used to check a POD card (order date, postcode, block, COD amount, weight, status and delivery
+    attempts), keyed by (system, order id)."""
     def __init__(self, orders: Dict[Key, Dict[str, Any]], deliveries: Dict[Key, List[Dict[str, Any]]]):
+        """Keep the order and delivery lookups."""
         self.orders, self.deliveries = orders, deliveries
 
     @classmethod
     def from_sql(cls, sql_path: Path) -> "Reference":
+        """Build the lookups from the SQL dump file. Driver ids become driver codes (DRV001) to match the POD cards."""
         tables = _rows(sql_path.read_text(encoding="utf-8"))
         drivers = {d["driver_id"]: d["driver_code"] for d in tables.get("drivers", [])}
         orders: Dict[Key, Dict[str, Any]] = {}
