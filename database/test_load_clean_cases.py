@@ -8,6 +8,7 @@ from load_clean_cases import (
     parse_ambiguous_date,
     parse_decimal,
     parse_order_reference,
+    resolved_order,
 )
 
 
@@ -106,6 +107,91 @@ class ParseOrderReferenceTests(unittest.TestCase):
         self.assertIsNone(system_version)
         self.assertIsNone(order_id)
         self.assertEqual(status, "missing")
+
+
+class FakeIdentityCursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.executed = []
+
+    def execute(self, sql, params=()):
+        self.executed.append((sql, params))
+
+    def fetchone(self):
+        return self.rows[0] if len(self.rows) == 1 else None
+
+    def fetchall(self):
+        return self.rows
+
+
+class ResolvedOrderTests(unittest.TestCase):
+    def test_explicit_hint_resolves_without_contact(self):
+        cursor = FakeIdentityCursor([
+            {"system_version": "v1", "order_id": 24709}
+        ])
+        system_version, order_id, status = resolved_order(
+            cursor,
+            "V1-24709",
+        )
+        self.assertEqual(system_version, "v1")
+        self.assertEqual(order_id, 24709)
+        self.assertEqual(status, "resolved_explicit")
+
+    def test_phone_match_resolves_one_candidate(self):
+        cursor = FakeIdentityCursor([
+            {
+                "system_version": "v1",
+                "order_id": 24709,
+                "order_date": date(2026, 3, 1),
+                "customer_name": "Customer A",
+                "customer_phone": "91234567",
+            },
+            {
+                "system_version": "v2",
+                "order_id": 24709,
+                "order_date": date(2026, 3, 20),
+                "customer_name": "Customer B",
+                "customer_phone": "98765432",
+            },
+        ])
+        system_version, order_id, status = resolved_order(
+            cursor,
+            "24709",
+            date(2026, 3, 2),
+            "Customer A",
+            "91234567",
+        )
+        self.assertEqual(system_version, "v1")
+        self.assertEqual(order_id, 24709)
+        self.assertEqual(status, "resolved_contact_or_date")
+
+    def test_no_supporting_evidence_stays_ambiguous(self):
+        cursor = FakeIdentityCursor([
+            {
+                "system_version": "v1",
+                "order_id": 24709,
+                "order_date": date(2026, 1, 1),
+                "customer_name": "Customer A",
+                "customer_phone": "91234567",
+            },
+            {
+                "system_version": "v2",
+                "order_id": 24709,
+                "order_date": date(2026, 3, 20),
+                "customer_name": "Customer B",
+                "customer_phone": "98765432",
+            },
+        ])
+        system_version, order_id, status = resolved_order(
+            cursor,
+            "24709",
+            date(2026, 3, 2),
+            None,
+            None,
+        )
+        self.assertIsNone(system_version)
+        self.assertEqual(order_id, 24709)
+        self.assertEqual(status, "ambiguous")
 
 
 class GuideGapTests(unittest.TestCase):

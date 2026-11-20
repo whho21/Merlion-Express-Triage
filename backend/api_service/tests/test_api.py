@@ -20,6 +20,18 @@ class Provider:
         return {'status': 'found', 'source_version': self.version, 'received_date': '2026-03-01', 'candidates': [candidate('v1', 12345, '2026-02-01'), candidate('v2', 12345, '2026-02-02'), candidate('v2', 88888, '2026-04-01')]}
     def revalidate(self, version, received, identity):
         return self.resolve('')
+    def order_evidence(self, system_version, order_id):
+        if system_version == 'v1' and order_id == 20095:
+            return {
+                'status': 'found',
+                'zone': 'Central',
+                'zone_status': 'resolved_address_town',
+                'postal_code': '459216',
+                'driver_id': 6,
+                'driver_code': 'DRV006',
+                'citations': [],
+            }
+        return {'status': 'not_found', 'zone': None, 'driver_code': None, 'citations': []}
 
 
 class ApiTests(unittest.TestCase):

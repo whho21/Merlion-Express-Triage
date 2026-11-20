@@ -178,8 +178,26 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
             if batch != state['source_version'] or received != state['received_date'] or verified is None:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
+            # Customer details come from the revalidated order; delivery evidence
+            # supplies the zone and driver for the selected identity.
             customer, postal = verified_order_fields(raw, verified)
-            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': verified.promised_date, 'citations': offered.citations}
+            evidence = (
+                provider.order_evidence(selected.system_version, selected.order_id)
+                if hasattr(provider, 'order_evidence')
+                else None
+            )
+            zone = evidence.get('zone') if evidence else None
+            driver_code = evidence.get('driver_code') if evidence else None
+            result.order = {
+                'system_version': selected.system_version,
+                'order_id': selected.order_id,
+                'customer': customer,
+                'postal_code': postal,
+                'zone': zone,
+                'driver_code': driver_code,
+                'promised_date': verified.promised_date,
+                'citations': offered.citations,
+            }
             result.status = 'partial'
             result.clarification = None
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}

@@ -266,6 +266,29 @@ class DeliveryHistoryTests(unittest.TestCase):
         )
 
 
+class OrderEvidenceTests(unittest.TestCase):
+    def test_v1_order_evidence_includes_zone_and_driver(self):
+        provider, _ = provider_with([
+            (
+                'Blk 580 Geylang St 21 #12-691 Singapore 459216',
+                '459216',
+                datetime(2025, 10, 2, 16, 16, 13),
+                6,
+                'DRV006',
+            ),
+        ])
+        result = provider.order_evidence('v1', 20095)
+
+        self.assertEqual(result['status'], 'found')
+        self.assertEqual(result['zone'], 'Central')
+        self.assertEqual(result['zone_status'], 'resolved_address_town')
+        self.assertEqual(result['driver_code'], 'DRV006')
+        self.assertEqual(
+            [citation['source_id'] for citation in result['citations']],
+            ['sql:orders', 'sql:deliveries', 'sql:drivers'],
+        )
+
+
 class RevalidateTests(unittest.TestCase):
     def test_revalidate_echoes_saved_context(self):
         provider, cursor = provider_with([(250, '12345'), [ORDER_ROW]])
