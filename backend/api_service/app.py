@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from backend.unstructured.emails import classify
 from .evidence import EvidenceService
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
-from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source
+from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
 from .weekly import UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
 
@@ -167,16 +167,19 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             offered = next((c for c in result.candidates if c.system_version == selected.system_version and c.order_id == selected.order_id), None)
             if offered is None:
                 return error(422, 'VALIDATION_ERROR', 'The selected candidate is not eligible for this session.')
-            # Revalidation uses a source snapshot/version, never browser-supplied dates.
+            # Revalidate the saved identity and snapshot, then use the freshly read
+            # verified order fields; public candidate cards do not carry those fields.
             class Revalidator:
                 def resolve(self, _):
                     return provider.revalidate(state['source_version'], state['received_date'], selected.model_dump())
-            batch, received, candidates, _ = validate_source(calls.resolve(Revalidator(), '', timeout))
+            raw = calls.resolve(Revalidator(), '', timeout)
+            batch, received, candidates, _ = validate_source(raw)
             candidates = [c for c in candidates if c.system_version in state.get('order_references', {}).get(str(c.order_id), [])]
             verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
             if batch != state['source_version'] or received != state['received_date'] or verified is None:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
-            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': verified.promised_date, 'citations': offered.citations}
+            customer, postal = verified_order_fields(raw, verified)
+            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': verified.promised_date, 'citations': offered.citations}
             result.status = 'partial'
             result.clarification = None
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}

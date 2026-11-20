@@ -21,7 +21,7 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 - Requests/responses use JSON and UTF-8. Public order identity is `{system_version: "v1" | "v2", order_id: integer}`; an order number alone is not unique.
 - Calendar dates use `YYYY-MM-DD`; timestamps carry explicit offsets/UTC. Reporting uses `Asia/Singapore`. Money is calculated using decimal arithmetic; JSON amounts are SGD numbers or `null` when unknown.
 - Each request has a server-generated `request_id`; complaint workflows also have an opaque `session_id`. A request ID is a trace identifier, not an idempotency guarantee.
-- Text sent to embedding/answer models and browser responses is minimised/masked. Restricted original evidence remains local; personal names need coverage beyond the existing regex helper.
+- Text sent to embedding/answer models is minimised and masked. The local triage API returns the SQL customer name and postal code for verified orders and omits them from ambiguous candidates. Original evidence access follows the source-specific rules below.
 - Existing source records may use `source_system`; adapters map it to `system_version` in public identities/citation keys without rewriting source IDs or locators.
 - Raw/derived evidence, extraction caches, indexes, traces and sessions stay under git-ignored local paths. Share unmasked outputs privately; commit only synthetic API examples/fixtures. No model key belongs in `VITE_` variables.
 
@@ -96,8 +96,8 @@ Keep fields stable for the existing renderer: absent objects are `null`, collect
 |---|---|
 | `request_id`, `session_id`, `status` | Trace ID, conversation ID and domain outcome. Session ID may be null if processing is refused/fails before allocation. |
 | `complaint` | `{category, claims: string[], citations: integer[]}`; claims remain attributed statements. |
-| `order` | Nullable `{system_version, order_id, customer, postal_code, zone, driver_code, promised_date, citations}`; personal fields masked. |
-| `candidates` | `{system_version, order_id, created, status, zone, postal_code, evidence_for, citations}[]`; preserve supporting/excluding evidence. |
+| `order` | Nullable `{system_version, order_id, customer, postal_code, zone, driver_code, promised_date, citations}`; customer contains the SQL-sourced name when present; postal code contains the SQL-sourced value only when it is six ASCII digits. These fields are returned only for a verified order and saved for session recovery; they are excluded from candidate cards and model/embedding inputs. |
+| `candidates` | `{system_version, order_id, created, status, zone, postal_code, evidence_for, citations}[]`; customer and postal values are withheld while selection is ambiguous. |
 | `clarification` | Nullable `{question, hint}`; no arbitrary candidate selection. |
 | `evidence` | `{key, title, status, summary, facts: [string, string][], citations}[]`; keys include `delivery`, `pod`, `gps`, `rate`, `policy`. |
 | GPS evidence fields | Optional `gps: {t: string, dist: number}[]`, `deliveredAt`, `note`; proposed `dist` is metres and display times are SGT. Keep raw epoch, normalisation and source lines in tool provenance. Confirm distance derivation before plotting. |
