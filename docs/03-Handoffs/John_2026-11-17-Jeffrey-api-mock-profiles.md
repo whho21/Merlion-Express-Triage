@@ -4,7 +4,7 @@
 
 **Date:** 17 Nov 2026, SGT. **Timing:** Implement at the next code push opportunity.
 
-**Reference:** [PR #9](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/9), reviewed head `9f5b1c9`. **Status:** Implementation pending.
+**Reference:** [PR #9](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/9), reviewed head `9f5b1c9`. **Status:** Implemented by D in [PR #19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19) (merged 18 Nov); see the D update at the end.
 
 | API state | Demo (`use_mock=true`) | Live (`use_mock=false`) |
 |---|---|---|
@@ -40,3 +40,16 @@
 7. **Integration:** Confirm API shapes with C and weekly definitions with B; unavailable calculations remain unknown rather than zero. Retain Ralph’s file-backed evidence tools, and verify real session recovery against C’s backend rather than treating mock storage as persistence evidence.
 
 8. **Checks and next push:** Run lint, both profile builds, and checks covering mixed availability, source tags, same-origin calls, empty/failing responses and both retry fixes; record actual results. Update PR #9 if open, otherwise raise a follow-up PR, with John reviewing API behaviour and Wai Hong incorporating the cases into the shared suite.
+
+## D update — 19 Nov 2026 (SGT)
+
+All eight items were implemented in PR #19 (merged 18 Nov). Details and checks: [connect-api handoff](Jeffrey_2026-11-17-connect-api.md) and [19 Nov real-SQL handoff](Jeffrey_2026-11-19-real-sql-verification.md).
+
+| Item | Where | Checked |
+|---|---|---|
+| 1–3 Per-feature source, failure isolation, same-origin base | `frontend/src/config.js` (`featureSource`), Live / Demo data / Not connected tags | Live triage + Not connected weekly on real SQL, 18 Nov |
+| 4 npm profiles | `dev:demo`, `dev:live`, `build:demo`, `build:live`; `.env.demo`, `.env.live` | Lint and both builds pass, 18 Nov |
+| 5 Body-level failure | `ensureNotFailed()`; Retry only when `retryable` | Headless checks 17 Nov; 503 → Retry on real API, 19 Nov |
+| 6 Weekly Retry | List → latest-week retry; same-week retry; empty list → No data found | Headless checks 17 Nov |
+| 7 Integration | Identity-only selection body; no-order reply box; recovery without refilling the form | Real SQL, 18–19 Nov |
+| 8 Checks + follow-up PR | PR #19, reviewed and merged by C; cases in `evals/developer_d_cases.json` (PR #23) | — |

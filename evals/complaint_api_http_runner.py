@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from backend.api_service.app import create_app
 from backend.api_service.sql_provider import MySqlProvider, SqlProviderError
 from evals.complaint_api_fixture import SyntheticProvider
-
+from scripts.check_sql_provider import main as check_sql_provider
 
 class CountingProvider:
     """Delegate with a call counter so provider_calls_delta works for any provider."""
@@ -114,7 +114,7 @@ def check(expect, http, body, response, provider_calls_before, provider_calls, f
             fail(f"forbidden text present: {forbidden!r}")
 
 
-def run_case(case, with_sql):
+def run_case(case, with_sql, sql_ready=True):
     requires = case['requires']
     if requires == 'parallel':
         return 'SKIP', ['parallel case — run manually or in the shared runner']
@@ -122,11 +122,12 @@ def run_case(case, with_sql):
     if requires == 'sql':
         if not with_sql:
             return 'SKIP', ['sql case — run with --with-sql on a seeded database']
+        if not sql_ready:
+            return 'SKIP', ['sql case — check_sql_provider preflight failed']
         try:
-            MySqlProvider().resolve('')
+            provider = CountingProvider(MySqlProvider())
         except SqlProviderError as exc:
             return 'SKIP', [f'sql case — MySQL unavailable ({exc})']
-        provider = CountingProvider(MySqlProvider())
     else:
         provider = CountingProvider(SyntheticProvider())
     failures = []
@@ -146,8 +147,12 @@ def run_case(case, with_sql):
             elif action == 'message':
                 response = client.post(f"/api/sessions/{resolve_target(case, step, state)}/messages",
                                        json=fill_body(step.get('body'), state))
-            else:
+            elif action == 'recover':
                 response = client.get(f"/api/sessions/{resolve_target(case, step, state)}")
+            else:
+                failures.append(f"unsupported step action: {action!r}")
+                break
+
             body = response.json()
             check(expect, response.status_code, body, response, before, provider.calls, failures)
             if isinstance(body, dict) and body.get('session_id'):
@@ -164,10 +169,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--with-sql', action='store_true')
     args = parser.parse_args(argv)
+    sql_ready = True
+    if args.with_sql:
+        sql_ready = check_sql_provider([]) == 0
+
     cases = json.loads(Path('evals/complaint_api_http_cases.json').read_text())['cases']
     tally = {}
     for case in cases:
-        outcome, failures = run_case(case, args.with_sql)
+        outcome, failures = run_case(case, args.with_sql, sql_ready)
         tally[outcome] = tally.get(outcome, 0) + 1
         print(f"{outcome} {case['id']} {case['name']}")
         for failure in failures:

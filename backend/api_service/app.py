@@ -173,9 +173,10 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                     return provider.revalidate(state['source_version'], state['received_date'], selected.model_dump())
             batch, received, candidates, _ = validate_source(calls.resolve(Revalidator(), '', timeout))
             candidates = [c for c in candidates if c.system_version in state.get('order_references', {}).get(str(c.order_id), [])]
-            if batch != state['source_version'] or received != state['received_date'] or not any(c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created for c in candidates):
+            verified = next((c for c in candidates if c.system_version == selected.system_version and c.order_id == selected.order_id and c.created == offered.created), None)
+            if batch != state['source_version'] or received != state['received_date'] or verified is None:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
-            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': None, 'citations': offered.citations}
+            result.order = {'system_version': selected.system_version, 'order_id': selected.order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': verified.promised_date, 'citations': offered.citations}
             result.status = 'partial'
             result.clarification = None
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
@@ -218,6 +219,20 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return error(404, 'NO_DATA', 'No published coverage for this week.')
 
     return app
+
+
+def create_live_app():
+    """Enable structured lookup only after a read-only seeded-orders check."""
+    from .sql_provider import MySqlProvider, SqlProviderError, readiness_issue
+
+    provider = MySqlProvider()
+    try:
+        provider.check_ready()
+    except SqlProviderError as exc:
+        # Do not expose credentials or database errors in logs or health output.
+        log.warning('Live database readiness: %s', readiness_issue(exc))
+        provider = UnavailableProvider()
+    return create_app(provider=provider)
 
 
 app = create_app()

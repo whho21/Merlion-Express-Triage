@@ -194,6 +194,33 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(launch.call_count, 1)
                 stop.assert_called_once_with(child)
 
+    def test_live_ui_enables_independent_ready_flows_and_proxy(self):
+        for features, expected in [
+            ({'triage': True, 'sessions': True, 'weekly': False}, 'triage'),
+            ({'triage': True, 'sessions': False, 'weekly': True}, 'weekly'),
+            ({'triage': True, 'sessions': True, 'weekly': True}, 'triage,weekly'),
+        ]:
+            with self.subTest(features=features), tempfile.TemporaryDirectory() as folder:
+                child = Mock()
+                child.poll.return_value = None
+                with patch.object(services, 'ROOT', Path(folder)), \
+                     patch.object(services, 'preflight', return_value=True), \
+                     patch.object(services, 'launch', return_value=child) as launch, \
+                     patch.object(services, 'wait_http', side_effect=[{'service': 'merlion-express-api', 'features': features}, None]), \
+                     patch.object(services.time, 'sleep', side_effect=KeyboardInterrupt), \
+                     patch.object(services, 'stop_process'), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(services.main(['--skip-mysql', '--frontend-mode', 'live', '--api-port', '8001', '--reload']), 0)
+                api_args = launch.call_args_list[0].args[0]
+                self.assertIn('--factory', api_args)
+                self.assertIn('--reload', api_args)
+                frontend_args, _, env, _ = launch.call_args_list[1].args
+                self.assertIn('live', frontend_args)
+                self.assertEqual(env['VITE_API_FEATURES'], expected)
+                self.assertEqual(env['VITE_API_BASE_URL'], '')
+                self.assertEqual(env['VITE_API_PROXY_TARGET'], 'http://127.0.0.1:8001')
+                self.assertEqual(env['VITE_USE_MOCK'], 'false')
+
     def test_child_exit_is_detected_without_waiting_for_a_port(self):
         child = Mock()
         child.poll.return_value = 1
