@@ -17,6 +17,9 @@ from fastapi.responses import JSONResponse
 
 from backend.unstructured.emails import classify
 from .evidence import EvidenceService
+from .rates import gather_rate
+from .answer import PHRASES, select_answer
+from .client_rules import citation as client_citation
 from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
 from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
@@ -224,11 +227,14 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     def add_evidence(state, identity):
         result = copy.deepcopy(state['result'])
+        rate_fee = None
+        rate_refs = []
         class EvidenceCall:
             def resolve(self, _):
                 return evidence_service.gather(identity, category=state['category'], start_n=len(result['citations']) + 1)
         try:
             bundle = calls.resolve(EvidenceCall(), '', timeout, tool='evidence')
+            late_apology = any(card.pop('_late_apology', False) for card in bundle['evidence'])
             result['evidence'] = bundle['evidence']
             result['citations'].extend(bundle['citations'])
             result['conflicts'] = bundle['conflicts']
@@ -236,8 +242,105 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             state['source_versions'] = bundle['source_versions']
             state['result'] = ComplaintResult.model_validate(result).model_dump()
         except Exception:
+            late_apology = False
             state['result']['limitations'].append('Cached evidence could not be checked; no resolution can be recommended.')
         add_delivery(state, identity)
+        if hasattr(provider, 'rate_inputs'):
+            class RateCall:
+                def resolve(self, _):
+                    return gather_rate(provider, evidence_service, identity)
+            try:
+                rate = calls.resolve(RateCall(), '', timeout, tool='rate')
+                card = rate['card']
+                for source in rate['citations']:
+                    entry = dict(source, n=len(state['result']['citations']) + 1)
+                    state['result']['citations'].append(entry)
+                    card['citations'].append(entry['n'])
+                state['result']['evidence'].append(card)
+                state.setdefault('source_versions', {}).update(rate['versions'])
+                rate_fee, rate_refs = rate['delivery_fee_sgd'], card['citations']
+            except (DependencyError, KeyError, TypeError, ValueError):
+                state['result']['limitations'].append('Rate inputs could not be verified.')
+        assess_late(state, late_apology, rate_fee, rate_refs)
+        assess_trace(state)
+
+    def add_client_citation(result, row):
+        source = client_citation(row)
+        if not source:
+            return None
+        entry = dict(source, n=len(result['citations']) + 1)
+        result['citations'].append(entry)
+        return entry['n']
+
+    def assess_late(state, guide_verified, rate_fee, rate_refs):
+        """Only recommend the guide's apology where both dates and late flag agree."""
+        result = state['result']
+        if not guide_verified or state.get('category') != 'late' or result.get('conflicts'):
+            return
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
+        order = result.get('order')
+        if not guide or not delivery or not order or not guide['citations'] or not delivery['citations'] or not order['citations']:
+            return
+        facts = dict(delivery['facts'])
+        if facts.get('Recorded late') != 'Yes' or facts.get('Recorded outcome') != 'DELIVERED':
+            return
+        try:
+            promised = datetime.fromisoformat(order['promised_date']).date()
+            delivered = datetime.fromisoformat(facts['Recorded delivery time (timezone unverified)']).date()
+        except (TypeError, ValueError, KeyError):
+            return
+        days = (delivered - promised).days
+        if days < 0:
+            return
+        if days >= 2:
+            if rate_fee is None or not rate_refs:
+                return
+            q14, q16 = add_client_citation(result, 15), add_client_citation(result, 17)
+            if q14 is None or q16 is None:
+                return
+            requires_approval = rate_fee > 50
+            result['recommendation'] = {'action': 'Refund', 'amount_sgd': float(rate_fee),
+                'summary': 'Calculated delivery fee refund; verify payment before acting.',
+                'rationale': 'The recorded delivery is at least two calendar days late; the amount uses the verified rate card and applicable GST.',
+                'approval_required': requires_approval, 'approver': 'Head of CX' if requires_approval else None,
+                'citations': list(dict.fromkeys(guide['citations'] + delivery['citations'] + order['citations'] + rate_refs + [q14, q16]))}
+            if requires_approval:
+                result['limitations'].append('Head of CX approval is required for a refund above S$50.')
+            result['abstention'] = None
+            return
+        result['recommendation'] = {'action': 'Apology only', 'amount_sgd': None,
+            'summary': 'Apologise for the late delivery.',
+            'rationale': 'The recorded late delivery is less than two calendar days after the promised date.',
+            'approval_required': False, 'approver': None,
+            'citations': list(dict.fromkeys(guide['citations'] + delivery['citations'] + order['citations']))}
+        result['abstention'] = None
+
+    def assess_trace(state):
+        result = state['result']
+        order = result.get('order')
+        if not order or result.get('recommendation') or result.get('conflicts'):
+            return
+        candidate = next((c for c in result['candidates'] if c['system_version'] == order['system_version'] and c['order_id'] == order['order_id']), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery'), None)
+        pod = next((c for c in result['evidence'] if c['key'] == 'pod'), None)
+        if not candidate or not order['citations']:
+            return
+        status = candidate.get('status')
+        row = None
+        if status == 'IN_TRANSIT' and delivery and delivery['status'] == 'not_found':
+            try:
+                if datetime.fromisoformat(state['received_date']).date() > datetime.fromisoformat(order['promised_date']).date():
+                    row = 18
+            except (ValueError, TypeError):
+                pass
+        elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] == 'not_found':
+            row = 30
+        if row:
+            rule = add_client_citation(result, row)
+            if rule:
+                result['referral'] = {'summary': 'Refer to customer service for a trace.',
+                                      'citations': list(dict.fromkeys(order['citations'] + [rule]))}
 
     @app.get('/api/health')
     def health():
@@ -246,7 +349,17 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             limitations.append('Structured lookup requires a configured provider.')
         if not getattr(weekly_source, 'available', False):
             limitations.append('Weekly reporting requires the reviewed aggregate source.')
-        return {'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded', 'features': {'triage': bool(getattr(provider, 'available', False)), 'weekly': bool(getattr(weekly_source, 'available', False)), 'sessions': True, 'semantic_retrieval': False}, 'limitations': limitations}
+        local_index_available = getattr(evidence_service, 'local_index_available', None)
+        return {
+            'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded',
+            'features': {
+                'triage': bool(getattr(provider, 'available', False)),
+                'weekly': bool(getattr(weekly_source, 'available', False)),
+                'sessions': True,
+                'semantic_retrieval': bool(local_index_available and local_index_available()),
+            },
+            'limitations': limitations,
+        }
 
     @app.post('/api/complaints', response_model=ComplaintResult)
     def complaint(body: ComplaintRequest, request: Request):
@@ -258,6 +371,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
         state = initial(body.email_text, provider, timeout, calls, sid)
+        state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
         if state['result']['order']:
@@ -287,6 +401,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             result.guardrail = {'code': 'PROHIBITED_REQUEST', 'pii_masked': []}
             result.abstention = {'reason': 'This request cannot be processed.'}
             result.recommendation = None
+            result.referral = None
             result.follow_up_answer = None
             result.clarification = None
             result.request_id = new_id('req')
@@ -298,6 +413,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if state.get('source_version') is None and not body.selected_candidate and body.message:
             if order_references(body.message):
                 updated = initial(body.message, provider, timeout, calls, session_id)
+                updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
                 if updated['result']['order']:
@@ -351,16 +467,35 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             }
             result.status = 'partial'
             result.clarification = None
-            result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
+            if result.recommendation is None and result.referral is None:
+                result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         if body.message:
             result.follow_up_answer = 'The question cannot be answered from the saved verified evidence.'
             if not body.selected_candidate:
-                for key, words in [('pod', r'\b(pod|proof of delivery|signature)\b'), ('policy', r'\b(policy|guide|rule)\b'), ('gps', r'\b(gps|location|tracking)\b')]:
+                for key, words in [('pod', r'\b(pod|proof of delivery|signature)\b'), ('policy', r'\b(policy|guide|rule)\b'), ('gps', r'\b(gps|location|tracking)\b'), ('rate', r'\b(rate|charge|pricing|price)\b'), ('delivery', r'\b(delivery record|delivery event)\b'), ('emails', r'\b(email|emails|correspondence)\b')]:
                     if re.search(words, body.message, re.I):
                         card = next((item for item in result.evidence if item.key == key), None)
                         if card:
                             result.follow_up_answer = card.summary
                         break
+                else:
+                    decision_question = re.search(
+                        r'\b(?:resolution|recommend(?:ation|ed)?|refund|apolog(?:y|ise|ize)|trace|refer|next|why|approval|should)\b',
+                        body.message, re.I,
+                    )
+                    if decision_question:
+                        action = result.recommendation.action if result.recommendation else None
+                        outcome = ('apology' if action == 'Apology only' else 'refund' if action == 'Refund'
+                                   else 'trace' if result.referral else 'abstain')
+
+                        class AnswerCall:
+                            def resolve(self, _):
+                                return select_answer(outcome)
+
+                        try:
+                            result.follow_up_answer = calls.resolve(AnswerCall(), '', timeout, tool='answer')
+                        except DependencyError:
+                            result.follow_up_answer = PHRASES[outcome][0]
             if body.selected_candidate:
                 result.clarification = {'question': 'Does your question concern the selected order?', 'hint': 'The message was not interpreted because free text may contain conflicting instructions.'}
         result.recovered, result.messages = False, None

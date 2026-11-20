@@ -1,0 +1,45 @@
+"""Optional model selects only from reviewed phrases using a non-personal decision token."""
+import json
+import os
+import re
+import urllib.request
+from pathlib import Path
+from backend.unstructured.llm import settings, read_dotenv
+
+PHRASES = {
+    'apology': ('The verified evidence supports an apology for the late delivery.',
+                'The recorded late delivery supports an apology.'),
+    'abstain': ('The question cannot be answered from the saved verified evidence.',
+                'The saved verified evidence is insufficient to answer this question.'),
+    'refund': ('The saved assessment supports a calculated delivery-fee refund; verify payment and any required approval before acting.',
+               'Check payment and any required approval before acting on the calculated delivery-fee refund.'),
+    'trace': ('The saved assessment supports referral to customer service for a trace.',
+              'Refer the saved case to customer service for a trace.'),
+}
+
+
+def select_answer(outcome):
+    phrases = PHRASES.get(outcome)
+    if phrases is None:
+        return None
+    fallback = phrases[0]
+    root = Path(__file__).resolve().parents[2]
+    model = os.environ.get('CAPSTONE_ANSWER_MODEL', read_dotenv(root / '.env').get('CAPSTONE_ANSWER_MODEL', ''))
+    config = settings(root)
+    key, base = config['api_key'], config['base_url']
+    if not key or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', model):
+        return fallback
+    payload = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 12,
+                          'messages': [{'role': 'system', 'content': 'Choose a wording style. Return exactly A or B.'},
+                                       {'role': 'user', 'content': outcome}]}).encode()
+    request = urllib.request.Request(base.rstrip('/') + '/chat/completions', data=payload,
+        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            body = response.read(4097)
+        if len(body) > 4096:
+            return fallback
+        token = json.loads(body)['choices'][0]['message']['content']
+        return phrases[1] if token == 'B' else fallback
+    except Exception:
+        return fallback

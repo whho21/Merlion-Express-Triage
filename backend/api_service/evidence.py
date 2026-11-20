@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from backend.unstructured import pod, search
+from backend.unstructured import emails, pod, policy, search, vector_index
 from .service import request_trace, session_trace
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +29,13 @@ class EvidenceService:
     def __init__(self, out_dir=None, source_root=None):
         self.root = Path(source_root or ROOT).resolve()
         self.out_dir = Path(out_dir or self.root / 'output' / 'unstructured')
+
+    def local_index_available(self):
+        try:
+            index = vector_index.load(self.out_dir)
+            return vector_index.is_local(index.meta.get('embed_model', ''))
+        except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
+            return False
 
     @staticmethod
     def _bytes(path, limit=8_000_000):
@@ -56,7 +63,7 @@ class EvidenceService:
 
     def _fingerprints(self):
         versions = {}
-        for name in ('pod_records.jsonl', 'image_manifest.json', 'policy_chunks.jsonl', 'manifest.json'):
+        for name in ('pod_records.jsonl', 'image_manifest.json', 'policy_chunks.jsonl', 'emails.jsonl', 'manifest.json'):
             try:
                 versions[name] = hashlib.sha256(self._bytes(self.out_dir / name)).hexdigest()
             except (OSError, ValueError):
@@ -83,7 +90,7 @@ class EvidenceService:
 
     @staticmethod
     def _card(key, status, summary, facts=None, citations=None):
-        return {'key': key, 'title': 'Proof of delivery (POD)' if key == 'pod' else 'Resolution Guide',
+        return {'key': key, 'title': {'pod': 'Proof of delivery (POD)', 'policy': 'Resolution Guide', 'emails': 'Related emails'}[key],
                 'status': status, 'summary': summary, 'facts': facts or [], 'citations': citations or []}
 
     def _policy(self, category, number, versions):
@@ -108,12 +115,25 @@ class EvidenceService:
                 raise ValueError('guide locator')
             if not re.fullmatch(r'policy:[A-Za-z0-9_.:-]+', citation['source_id']):
                 raise ValueError('guide source')
+            original, _ = policy.parse_policy_file(self.root / citation['ref'], self.root / 'data')
+            verified = [chunk for chunk in original if chunk.get('source_id') == citation['source_id']
+                        and chunk.get('locator') == citation['locator']
+                        and chunk.get('fields') == hit.get('fields')
+                        and category in chunk.get('email_categories', [])]
+            if len(verified) != 1:
+                raise ValueError('guide content')
             citations.append({'n': number + len(citations), 'source_id': citation['source_id'],
                               'type': 'document', 'ref': citation['ref'], 'locator': citation['locator'],
                               'record_key': None, 'label': 'Resolution Guide rule'})
-        return self._card('policy', 'found',
-                          'A cited Resolution Guide rule is available. Its conditions have not been assessed.',
-                          citations=[entry['n'] for entry in citations]), citations
+        card = self._card('policy', 'found',
+                          'A cited Resolution Guide rule is available.',
+                          citations=[entry['n'] for entry in citations])
+        # Internal allowlisted signal only; never expose raw guide text.
+        card['_late_apology'] = (category == 'late' and len(hits) == 1 and
+            hits[0].get('fields', {}).get('Resolution') == '< 2 days late: apology only. 2+ days late: refund delivery fee paid (rate card, incl. GST)' and
+            hits[0].get('fields', {}).get('Check first') == 'Delivered date vs promised date' and
+            hits[0].get('fields', {}).get('Limit / approval') == 'Agent')
+        return card, citations
 
     def _pod(self, identity, number, versions):
         records = self._records('pod_records.jsonl')
@@ -157,6 +177,62 @@ class EvidenceService:
             summary += ' Extraction uncertainty or conflicting observations require review.'
         return self._card('pod', status, summary, facts, [entry['n'] for entry in citations]), citations
 
+    def _emails(self, identity, number, versions, category=None):
+        # A number-only lookup cannot distinguish reused v1/v2 IDs. Require a
+        # single, explicitly system-qualified order in the original source.
+        records = self._records('emails.jsonl')
+        manifest = self._manifest('manifest.json')
+        result = search.search_emails(order_number=str(identity['order_id']), top_k=5,
+                                      mode='keyword', out_dir=self.out_dir)
+        if result['status'] == 'failed':
+            return self._card('emails', 'failed', 'Related emails are unavailable.'), []
+        citations = []
+        for hit in result.get('data') or []:
+            source = hit.get('citation', {})
+            matches = [r for r in records if r.get('source_id') == source.get('source_id')
+                       and r.get('ref') == source.get('ref')]
+            if len(matches) != 1:
+                raise ValueError('email identity')
+            record = matches[0]
+            if record.get('system_hint') != identity['system_version'] or record.get('order_numbers') != [str(identity['order_id'])]:
+                continue
+            ref = source.get('ref')
+            self._verify_source(ref, manifest, versions)
+            original, _ = emails.parse_email_file(self.root / ref, self.root / 'data')
+            if (original.get('status') == 'failed' or original.get('source_id') != record['source_id']
+                    or original.get('system_hint') != identity['system_version']
+                    or original.get('order_numbers') != [str(identity['order_id'])]):
+                raise ValueError('email source identity')
+            locator = source.get('locator')
+            match = re.fullmatch(r'body:char:([0-9]+)-([0-9]+)', locator or '')
+            if not match:
+                raise ValueError('email locator')
+            start, end = map(int, match.groups())
+            if not 0 <= start <= end <= len(original['body']) or original['body'][start:end] != hit.get('text'):
+                raise ValueError('email source changed')
+            citations.append({'n': number + len(citations), 'source_id': record['source_id'],
+                              'type': 'document', 'ref': ref, 'locator': locator,
+                              'record_key': identity, 'label': 'Related email'})
+        if not citations:
+            return self._card('emails', 'not_found', 'No explicitly system-qualified related email was verified.'), []
+        # Rank only already-verified citations, using an allowlisted category and
+        # the offline index. An absent/stale index leaves the exact order intact.
+        if category in CATEGORIES:
+            try:
+                index = vector_index.load(self.out_dir)
+                if vector_index.is_local(index.meta.get('embed_model')):
+                    ranked = search.search_emails(query=category.replace('_', ' '),
+                        order_number=str(identity['order_id']), top_k=5, mode='vector',
+                        out_dir=self.out_dir, embedder=vector_index.query_embedder(index, self.out_dir))
+                    positions = {hit['citation']['source_id']: i for i, hit in enumerate(ranked.get('data') or [])}
+                    citations.sort(key=lambda item: positions.get(item['source_id'], len(positions)))
+                    for offset, citation in enumerate(citations):
+                        citation['n'] = number + offset
+            except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
+                pass
+        return self._card('emails', 'found', 'Related emails were verified for this order; their text is withheld.',
+                          citations=[c['n'] for c in citations]), citations
+
     def gather(self, identity, category=None, start_n=1):
         if (identity.get('system_version') not in ('v1', 'v2') or
                 type(identity.get('order_id')) is not int or identity['order_id'] <= 0):
@@ -165,7 +241,8 @@ class EvidenceService:
         bundle = {'evidence': [], 'citations': [], 'limitations': [], 'conflicts': [], 'source_versions': {}}
         before = self._fingerprints()
         for key, call in [('pod', lambda n: self._pod(identity, n, bundle['source_versions'])),
-                          ('policy', lambda n: self._policy(category, n, bundle['source_versions']))]:
+                          ('policy', lambda n: self._policy(category, n, bundle['source_versions'])),
+                          ('emails', lambda n: self._emails(identity, n, bundle['source_versions'], category))]:
             started = time.monotonic()
             try:
                 card, citations = call(start_n + len(bundle['citations']))
@@ -185,8 +262,8 @@ class EvidenceService:
         bundle['source_versions'].update(before)
         if changed:
             bundle['evidence'] = [self._card(key, 'failed', 'Sources changed during the request; retry after publication.')
-                                  for key in ('pod', 'policy')]
+                                  for key in ('pod', 'policy', 'emails')]
             bundle['citations'] = []
-        bundle['limitations'].append('Full rate and policy assessment require reviewed tools.')
+        bundle['limitations'].append('A complete charge breakdown requires verified parcel weight and applicable surcharge, GST and COD inputs.')
         bundle['limitations'].append('Evidence is a saved source snapshot; session recovery does not refresh it.')
         return bundle

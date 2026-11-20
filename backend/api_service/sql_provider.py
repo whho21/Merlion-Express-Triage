@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -311,6 +312,46 @@ class MySqlProvider:
                 else str(delivered_time)
             ) if delivered_time is not None else None,
             'citations': citations,
+        }
+
+    def rate_inputs(self, system_version, order_id):
+        """Read the composite order and latest exported time without returning its address."""
+        if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
+            raise SqlProviderError('invalid rate identity')
+        from database.populate_clean_zones import zone_from_address
+
+        with self._cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.order_date, o.parcel_weight_kg, o.cod_amount, o.delivery_address,
+                       (SELECT d.delivered_time FROM deliveries d
+                        WHERE d.system_version = o.system_version AND d.order_id = o.order_id
+                        ORDER BY d.delivered_time DESC, d.delivery_id DESC LIMIT 1)
+                FROM orders o
+                WHERE o.system_version = %s AND o.order_id = %s
+                LIMIT 2
+                """,
+                (system_version, order_id),
+            )
+            rows = cursor.fetchall()
+        if len(rows) != 1:
+            return None
+        order_date, weight_kg, expected_cod, address, delivered_time = rows[0]
+        zone = zone_from_address(address)
+        in_cbd = None
+        if isinstance(address, str) and address.strip():
+            normalized = ' '.join(address.upper().split())
+            in_cbd = bool(re.search(r'\b(?:RAFFLES PLACE|MARINA|CECIL STREET|SHENTON WAY|TANJONG PAGAR)\b', normalized))
+            if re.search(r'\b(?:SENTOSA|JURONG ISLAND)\b', normalized):
+                zone = 'Sentosa / Jurong Island'
+        return {
+            'identity': {'system_version': system_version, 'order_id': order_id},
+            'order_date': order_date,
+            'weight_kg': weight_kg,
+            'expected_cod': expected_cod,
+            'price_zone': zone,
+            'in_cbd': in_cbd,
+            'delivered_time': delivered_time,
         }
 
     # -- internals ----------------------------------------------------------

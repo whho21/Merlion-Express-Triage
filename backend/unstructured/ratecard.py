@@ -175,7 +175,9 @@ def lookup_rate(cards: List[Dict[str, Any]], *, zone: str, weight_kg: float, on_
     if usable:
         card = max(usable, key=lambda c: c["effective_from"])
     else:
-        allowed = [c for c in dated if c["effective_from"] in RETROSPECTIVE_AUTHORITY]
+        allowed = [c for c in dated if c["effective_from"] in RETROSPECTIVE_AUTHORITY
+                   and day < date.fromisoformat(c["effective_from"])
+                   and (not c.get("effective_to") or day <= date.fromisoformat(c["effective_to"]))]
         if not allowed:
             earliest = min((c["effective_from"] for c in dated), default=None)
             return _envelope("not_found", reason=f"no rate card on file for {day.isoformat()} "
