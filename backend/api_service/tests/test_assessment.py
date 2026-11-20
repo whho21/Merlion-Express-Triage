@@ -5,7 +5,7 @@ from backend.api_service import answer
 
 
 class Evidence:
-    def gather(self, identity, category, start_n):
+    def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
         return {'evidence': [{'key': 'policy', 'title': 'Resolution Guide', 'status': 'found',
                  'summary': 'Verified.', 'facts': [], 'citations': [start_n], '_late_apology': True}],
                 'citations': [{'n': start_n, 'source_id': 'policy:test', 'type': 'document',
@@ -84,7 +84,7 @@ def test_trace_requires_verified_status_and_real_pod_absence(tmp_path):
             return {'status': 'not_found'}
     class TraceEvidence(Evidence):
         pod_status = 'not_found'
-        def gather(self, identity, category, start_n):
+        def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
             bundle = super().gather(identity, category, start_n)
             bundle['evidence'][0]['_late_apology'] = False
             bundle['evidence'].append({'key': 'pod', 'title': 'POD', 'status': self.pod_status,

@@ -8,7 +8,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.unstructured.emails import classify
+from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
 from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
@@ -234,12 +235,21 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         result = copy.deepcopy(state['result'])
         rate_fee = None
         rate_refs = []
+        pod_checks = None
+        email_claims = state.get('email_claims') or {}
         class EvidenceCall:
             def resolve(self, _):
-                return evidence_service.gather(identity, category=state['category'], start_n=len(result['citations']) + 1)
+                # A's block/cash warnings (issue #46): claims vs POD card vs order record.
+                return evidence_service.gather(identity, category=state['category'], start_n=len(result['citations']) + 1,
+                                               claims=email_claims.get('claims'),
+                                               claim_locators=email_claims.get('locators'))
         try:
             bundle = calls.resolve(EvidenceCall(), '', timeout, tool='evidence')
             late_apology = any(card.pop('_late_apology', False) for card in bundle['evidence'])
+            for card in bundle['evidence']:
+                checks = card.pop('_pod_checks', None)
+                if checks is not None:
+                    pod_checks = checks
             result['evidence'] = bundle['evidence']
             result['citations'].extend(bundle['citations'])
             result['conflicts'] = bundle['conflicts']
@@ -268,6 +278,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 state['result']['limitations'].append('Rate inputs could not be verified.')
         assess_late(state, late_apology, rate_fee, rate_refs)
         assess_trace(state)
+        assess_wrong_address(state, pod_checks)
+        assess_claim_conflicts(state)
 
     def add_client_citation(result, row):
         source = client_citation(row)
@@ -347,6 +359,107 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 result['referral'] = {'summary': 'Refer to customer service for a trace.',
                                       'citations': list(dict.fromkeys(order['citations'] + [rule]))}
 
+    def assess_wrong_address(state, pod_checks):
+        """Resolution Guide 'Wrong address': POD matches order → reject (issue #46).
+
+        The block/cash warnings still show next to this recommendation; the
+        client's instruction is to follow our records and tell the agent what
+        the customer claims. A logged client decision that disagrees with the
+        rule is shown beside it, not hidden.
+        """
+        result = state['result']
+        if result.get('recommendation') or result.get('referral'):
+            return
+        if state.get('category') != 'wrong_address':
+            return
+        order = result.get('order')
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        pod = next((c for c in result['evidence'] if c['key'] == 'pod' and c['status'] in ('found', 'partial')), None)
+        if not order or not guide or not pod or not (order['citations'] and guide['citations'] and pod['citations']):
+            return
+        matches = pod_checks or {}
+        if matches.get('order') is not True or matches.get('block') is not True:
+            return  # POD and order disagree: the block warning asks the agent to check by eye.
+        result['recommendation'] = {'action': 'Reject', 'amount_sgd': None,
+            'summary': 'Reject the wrong-address claim: the POD photo and the order record agree on the delivery address.',
+            'rationale': "The POD delivery address matches the order record; the Resolution Guide's rule for a matching POD is reject, at agent level.",
+            'approval_required': False, 'approver': None,
+            'citations': list(dict.fromkeys(guide['citations'] + pod['citations'] + order['citations']))}
+        result['abstention'] = None
+        if not hasattr(provider, 'case_resolution'):
+            return
+
+        class CaseCall:
+            def resolve(self, _):
+                return provider.case_resolution(order['order_id'])
+
+        try:
+            history = calls.resolve(CaseCall(), '', timeout, tool='case_resolution')
+        except DependencyError:
+            return
+        if not isinstance(history, dict) or history.get('status') != 'found' or not history.get('cases'):
+            return
+        case = history['cases'][0]
+        cite = dict(case['citation'], n=len(result['citations']) + 1)
+        result['citations'].append(cite)
+        result['conflicts'].append({'field': 'resolution',
+            'values': [{'value': 'Reject (the POD matches the order)', 'source': 'Resolution Guide',
+                        'citation': guide['citations'][0]},
+                       {'value': case['resolution'], 'source': f"Client case log {case['case_no']}",
+                        'citation': cite['n']}],
+            'note': "The guide's rule and the client's logged handling disagree. Show both and let the agent decide; confirm with the client which to follow."})
+
+    def assess_claim_conflicts(state):
+        """The customer's status and order-age claims vs the verified records (issue #46 comment 2)."""
+        email_claims = state.get('email_claims') or {}
+        claims, locators = email_claims.get('claims') or {}, email_claims.get('locators') or {}
+        result = state['result']
+        order = result.get('order')
+        if not order or not claims:
+            return
+        email_date = state.get('effective_date') or state.get('received_date')
+        try:
+            base = date.fromisoformat(str(email_date)[:10])
+        except (TypeError, ValueError):
+            return
+        candidate = next((c for c in result['candidates'] if c['system_version'] == order['system_version']
+                          and c['order_id'] == order['order_id']), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
+
+        def claim_cite(locator):
+            return {'n': len(result['citations']) + 1, 'source_id': 'complaint:email',
+                    'type': 'document', 'ref': 'complaint email (this request)',
+                    'locator': locator or 'body', 'record_key': None, 'label': "Customer's claim"}
+
+        claimed_status = claims.get('status_claimed')
+        if claimed_status and delivery and delivery['citations']:
+            facts = dict(delivery['facts'])
+            outcome = facts.get('Recorded outcome')
+            delivered_at = facts.get('Recorded delivery time (timezone unverified)')
+            if outcome == 'DELIVERED' and str(claimed_status).upper() == 'IN_TRANSIT':
+                when = (delivered_at or '')[:10]
+                cite = claim_cite(locators.get('status_claimed'))
+                result['citations'].append(cite)
+                result['conflicts'].append({'field': 'delivery status',
+                    'values': [{'value': display_status(claimed_status), 'source': 'Customer says the parcel is',
+                                'citation': cite['n']},
+                               {'value': f'{display_status(outcome)}' + (f' on {when}' if when else ''),
+                                'source': 'Our records (SQL delivery)', 'citation': delivery['citations'][0]}],
+                    'note': 'The customer says the parcel is still in transit; our records show it was delivered.'})
+
+        days_ago = claims.get('days_ago')
+        created = candidate.get('created') if candidate else None
+        if age_disagrees(created, base, days_ago) and order['citations'] and candidate:
+            claimed = claimed_order_date(days_ago, base)
+            cite = claim_cite(locators.get('days_ago'))
+            result['citations'].append(cite)
+            result['conflicts'].append({'field': 'order date',
+                'values': [{'value': f'about {days_ago} days before the email (around {claimed.isoformat()})',
+                            'source': 'Customer says when they ordered', 'citation': cite['n']},
+                           {'value': str(created)[:10], 'source': 'Order record',
+                            'citation': order['citations'][0]}],
+                'note': "The customer's stated order age does not match the order record's date."})
+
     def assess_corporate(state):
         """Verified 3+ complaints per month on a business account → Head of CX."""
         account, month = state.get('corporate_account'), state.get('complaint_month')
@@ -421,6 +534,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             # Business identifiers are structured, not free text; keep only them.
             state['corporate_account'] = account
             state['complaint_month'] = month_of(state.get('effective_date') or state.get('received_date') or '')
+        claims, locators = safe_claims(body.email_text)
+        if claims:
+            state['email_claims'] = {'claims': claims, 'locators': locators}
         if state['result']['order']:
             enrich_order(state)
             order = state['result']['order']
@@ -470,6 +586,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 updated['result']['complaint']['category'] = state['category']
                 updated['corporate_account'] = state.get('corporate_account')
                 updated['complaint_month'] = state.get('complaint_month')
+                updated['email_claims'] = state.get('email_claims')
                 if updated['result']['order']:
                     enrich_order(updated)
                     order = updated['result']['order']
