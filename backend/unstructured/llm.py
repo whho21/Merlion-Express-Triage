@@ -40,6 +40,7 @@ PRICES_USD_PER_MTOK = {
 
 
 def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> Optional[float]:
+    """Estimated US$ cost of one call from its token counts, or None if the model has no price on file."""
     price = PRICES_USD_PER_MTOK.get(model)
     if price is None:
         return None
@@ -50,15 +51,20 @@ Transport = Callable[[str, Dict[str, str], bytes, float], Tuple[int, bytes]]
 
 
 class LLMError(Exception):
+    """A model call failed. `code` says why and `retryable` says whether trying again may help."""
     def __init__(self, code: str, message: str, retryable: bool = False):
+        """Keep the error code and whether a retry may help."""
         super().__init__(message)
         self.code, self.retryable = code, retryable
 
     def as_dict(self) -> Dict[str, Any]:
+        """The error in the standard {code, message, retryable} shape used in results."""
         return {"code": self.code, "message": str(self), "retryable": self.retryable}
 
 
 def read_dotenv(path: Path) -> Dict[str, str]:
+    """Read KEY=value lines from a .env file, skipping comments and blanks and removing quotes. A missing file gives {}.
+    """
     values: Dict[str, str] = {}
     if not path.is_file():
         return values
@@ -72,6 +78,8 @@ def read_dotenv(path: Path) -> Dict[str, str]:
 
 
 def settings(repo_root: Path) -> Dict[str, Optional[str]]:
+    """Model settings: environment variables first, then the repo's .env, then defaults. Holds the API key, base URL,
+    vision model and embedding model."""
     env_file = read_dotenv(repo_root / ".env")
     pick = lambda name, default=None: os.environ.get(name) or env_file.get(name) or default  # noqa: E731
     return {"api_key": pick("OPENAI_API_KEY"), "base_url": pick("OPENAI_BASE_URL", DEFAULT_BASE_URL),
@@ -79,6 +87,8 @@ def settings(repo_root: Path) -> Dict[str, Optional[str]]:
 
 
 def _urllib_transport(url: str, headers: Dict[str, str], body: bytes, timeout: float) -> Tuple[int, bytes]:
+    """POST the request with the standard library and return (HTTP status, body). Error responses are returned, not
+    raised."""
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -88,6 +98,7 @@ def _urllib_transport(url: str, headers: Dict[str, str], body: bytes, timeout: f
 
 
 def log_telemetry(path: Optional[Path], **fields: Any) -> None:
+    """Append one timestamped JSON line to the telemetry log. Nothing is written if path is None."""
     if path is None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)

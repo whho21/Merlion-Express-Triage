@@ -22,6 +22,7 @@ _MISSING = object()
 
 
 def _get(obj: Any, path: str) -> Any:
+    """Follow a dotted path such as 'data.0.heading' into a result. Returns _MISSING if any step is absent."""
     for part in path.split("."):
         if isinstance(obj, list) and part.isdigit():
             obj = obj[int(part)] if int(part) < len(obj) else _MISSING
@@ -35,6 +36,7 @@ def _get(obj: Any, path: str) -> Any:
 
 
 def _check(value: Any, rule: Dict[str, Any]) -> bool:
+    """Apply one expectation (equals / contains / startswith / length) to a value. True means the check passed."""
     if value is _MISSING:
         return False
     if "equals" in rule:
@@ -49,15 +51,19 @@ def _check(value: Any, rule: Dict[str, Any]) -> bool:
 
 
 def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
+    """Read a JSON-lines file into a list of dicts."""
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
 
 def _by_id(rows: List[Dict[str, Any]], source_id: str) -> Any:
+    """The record with this source_id, or _MISSING."""
     return next((r for r in rows if r.get("source_id") == source_id), _MISSING)
 
 
 def _run_call(call: str, args: Dict[str, Any], out: Path) -> Any:
+    """Run the tool named in an eval case ('search_policy', 'find_pod', ...) on the local outputs and return its result.
+    """
     if call == "search_emails":
         return search.search_emails(out_dir=out, **args)
     if call == "search_policy":
@@ -78,6 +84,8 @@ def _run_call(call: str, args: Dict[str, Any], out: Path) -> Any:
 
 
 def run_cases(cases_path: Path, out: Path) -> List[Dict[str, Any]]:
+    """Run every case in the cases file. Each result is PASS, FAIL (with the paths that failed) or PENDING (an output it
+    needs is not built yet)."""
     cases = json.loads(cases_path.read_text(encoding="utf-8"))["cases"]
     results = []
     for case in cases:
@@ -95,6 +103,7 @@ def run_cases(cases_path: Path, out: Path) -> List[Dict[str, Any]]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Command-line entry: run the cases, print one line per case and the totals. Returns 1 if any case fails."""
     parser = argparse.ArgumentParser(description="Run Developer A eval cases.")
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)

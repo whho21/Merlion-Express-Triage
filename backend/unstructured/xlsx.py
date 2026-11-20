@@ -19,10 +19,12 @@ Row = Tuple[int, List[str]]  # (Excel row number, cell texts by column)
 
 
 class XlsxError(Exception):
+    """The .xlsx file cannot be opened or read."""
     pass
 
 
 def _col_index(letters: str) -> int:
+    """Spreadsheet column letters to a 0-based index: 'A' -> 0, 'AA' -> 26."""
     n = 0
     for ch in letters:
         n = n * 26 + (ord(ch) - 64)
@@ -30,6 +32,7 @@ def _col_index(letters: str) -> int:
 
 
 def _text(node: ET.Element) -> str:
+    """All the text inside a cell's XML node (rich-text pieces joined)."""
     return "".join(t.text or "" for t in node.iter(M + "t"))
 
 

@@ -51,6 +51,7 @@ STATUS_CLAIM_RE = re.compile(r"\b(IN_TRANSIT|DELIVERED|RETURNED|FAILED_ATTEMPT)\
 
 
 def _issue(code: str, message: str) -> Dict[str, str]:
+    """One parse issue in the standard {code, message} shape."""
     return {"code": code, "message": message}
 
 
@@ -71,6 +72,8 @@ def _split_headers(text: str) -> Tuple[Dict[str, str], str, int, List[Dict[str, 
 
 
 def classify(subject: str, body: str) -> str:
+    """Complaint category from the first rule that matches the subject, then the body. 'unclassified' if none matches.
+    """
     for text in (subject, body):
         for name, pattern in CATEGORY_RULES:
             if pattern.search(text):
@@ -79,6 +82,7 @@ def classify(subject: str, body: str) -> str:
 
 
 def _span(m: "re.Match[str]", group: int = 0) -> str:
+    """Where a match sits in the body, as a citation locator 'body:char:<start>-<end>'."""
     return f"body:char:{m.start(group)}-{m.end(group)}"
 
 
@@ -221,6 +225,7 @@ def parse_email_file(path: Path, data_dir: Path) -> Tuple[Dict[str, Any], Dict[s
 
 
 def parse_email_dir(email_dir: Path, data_dir: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Parse every .txt email in the folder, sorted by name. Returns the records and one manifest entry per file."""
     records, entries = [], []
     for path in sorted(email_dir.glob("*.txt")):
         record, entry = parse_email_file(path, data_dir)

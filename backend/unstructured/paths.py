@@ -12,6 +12,7 @@ PACKAGE_DIRS = (Path("data") / "team2_merlion_express_package", Path("data"))
 
 
 def default_data_dir() -> Path:
+    """The package folder to read from: the first candidate that holds emails or images, else 'data'."""
     for candidate in PACKAGE_DIRS:
         if (candidate / "docs" / "complaint_emails").is_dir() or (candidate / "images").is_dir():
             return candidate
