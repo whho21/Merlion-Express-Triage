@@ -67,7 +67,7 @@ CHECKS = (
         FROM clean_cases
         WHERE reporting_zone IS NULL
         """,
-        45,
+        5,
     ),
     (
         "B-09 unresolved order identities",
@@ -85,7 +85,7 @@ CHECKS = (
         FROM clean_cases
         WHERE driver_id IS NULL
         """,
-        171,
+        38,
     ),
     (
         "B-11 refund over S$50 without PN",
