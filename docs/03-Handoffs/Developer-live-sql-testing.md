@@ -276,6 +276,16 @@ SELECT * FROM view_weekly_complaints_by_driver LIMIT 20;
 "
 ```
 
+Developer B verification:
+
+- 500 canonical cases have an opened date.
+- Both zone and driver view totals reconcile to 500.
+- Unknown zones: 45.
+- Unknown drivers: 171.
+- Unreviewed amounts, approvals and guide gaps remain `null`/unpublished.
+- These values must not be presented as final weekly results until John/C
+  approves deduplication, period, zone and driver definitions.
+
 ## 7. Defect report fields
 
 Open one GitHub issue per root cause and include:
