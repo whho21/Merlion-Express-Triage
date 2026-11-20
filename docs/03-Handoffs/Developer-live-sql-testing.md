@@ -280,8 +280,8 @@ Developer B verification:
 
 - 500 canonical cases have an opened date.
 - Both zone and driver view totals reconcile to 500.
-- Unknown zones: 45.
-- Unknown drivers: 171.
+- Unknown zones: 5.
+- Unknown drivers: 38.
 - Unreviewed amounts, approvals and guide gaps remain `null`/unpublished.
 - These values must not be presented as final weekly results until John/C
   approves deduplication, period, zone and driver definitions.

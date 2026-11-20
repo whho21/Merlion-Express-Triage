@@ -1,5 +1,6 @@
 """HTTP-04/05 weekly endpoint tests: unavailable default and fixture source."""
 import unittest
+import datetime
 
 from fastapi.testclient import TestClient
 
@@ -15,6 +16,10 @@ class FakeWeeklyCursor:
 
     def execute(self, query, params=()):
         self.executed.append((query, params))
+        compact = ' '.join(query.split())
+        if compact.startswith(('SET TRANSACTION', 'START TRANSACTION')):
+            self.current = []
+            return
         self.current = self.results.pop(0)
 
     def fetchall(self):
@@ -32,6 +37,12 @@ class FakeWeeklyConnection:
         return self.cursor_instance
 
     def close(self):
+        pass
+
+    def commit(self):
+        pass
+
+    def rollback(self):
         pass
 
 
@@ -52,6 +63,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
 
     def test_result_reconciles_zone_and_driver_totals(self):
         cursor = FakeWeeklyCursor([
+            [{'week_start': datetime.date(2026, 2, 16)}],
             [{'reporting_zone': 'Central', 'complaints': 3},
              {'reporting_zone': 'Unknown', 'complaints': 2}],
             [{'driver_code': 'DRV001', 'complaints': 4},
@@ -67,6 +79,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
 
     def test_mismatched_zone_and_driver_totals_raise(self):
         cursor = FakeWeeklyCursor([
+            [{'week_start': datetime.date(2026, 2, 16)}],
             [{'reporting_zone': 'Central', 'complaints': 3}],
             [{'driver_code': 'DRV001', 'complaints': 2}],
         ])

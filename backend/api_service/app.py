@@ -223,8 +223,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     @app.get('/api/weekly/weeks')
     def weekly_weeks():
-        return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
-                'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
+        try:
+            return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
+                    'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
+        except WeeklyUnavailable as exc:
+            return error(503, 'DEPENDENCY_UNAVAILABLE', str(exc), True)
 
     @app.get('/api/weekly', response_model=WeeklyResult)
     def weekly(week_start: str):
