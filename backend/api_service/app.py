@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.unstructured.emails import classify
+from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
 from .answer import PHRASES, select_answer
@@ -346,6 +347,43 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 result['referral'] = {'summary': 'Refer to customer service for a trace.',
                                       'citations': list(dict.fromkeys(order['citations'] + [rule]))}
 
+    def assess_corporate(state):
+        """Verified 3+ complaints per month on a business account → Head of CX."""
+        account, month = state.get('corporate_account'), state.get('complaint_month')
+        if not account or not month or not hasattr(provider, 'corporate_history'):
+            return
+        result = state['result']
+        if any(card.get('key') == 'corporate' for card in result['evidence']):
+            return
+
+        class HistoryCall:
+            def resolve(self, _):
+                return provider.corporate_history(account, month)
+
+        try:
+            history = calls.resolve(HistoryCall(), '', timeout, tool='corporate_history')
+        except DependencyError:
+            result['limitations'].append('Corporate complaint history could not be checked; no escalation was inferred.')
+            return
+        if not valid_history(history):
+            return
+        count = history['count']
+        citation_n, rule_n = None, None
+        if count and history.get('citation'):
+            entry = dict(history['citation'], n=len(result['citations']) + 1)
+            result['citations'].append(entry)
+            citation_n = entry['n']
+            rule_n = add_client_citation(result, 17)
+        card = {'key': 'corporate', 'title': 'Corporate account',
+                'status': 'found' if count else 'not_found',
+                'summary': (f'{count} logged complaint(s) for {account} in {month}.' if count else
+                            f'No logged complaints for {account} in {month}; a "third time this month" claim stays unverified.'),
+                'facts': [('Account', account), ('Month', month), ('Logged complaints', str(count))],
+                'citations': [n for n in (citation_n, rule_n) if n]}
+        result['evidence'].append(card)
+        if count and rule_n:
+            apply_escalation(result, account, month, count, rule_n)
+
     @app.get('/api/health')
     def health():
         limitations = []
@@ -374,14 +412,20 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         sid = new_id('sess')
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
-        state = initial(body.email_text, provider, timeout, calls, sid)
+        state = initial(body.email_text, provider, timeout, calls, sid, body.email_date)
         state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
+        account = account_in(body.email_text)
+        if account:
+            # Business identifiers are structured, not free text; keep only them.
+            state['corporate_account'] = account
+            state['complaint_month'] = month_of(state.get('effective_date') or state.get('received_date') or '')
         if state['result']['order']:
             enrich_order(state)
             order = state['result']['order']
             add_evidence(state, {'system_version': order['system_version'], 'order_id': order['order_id']})
+        assess_corporate(state)
         store.create(state['result']['session_id'], state)
         return state['result']
 
@@ -424,10 +468,13 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
+                updated['corporate_account'] = state.get('corporate_account')
+                updated['complaint_month'] = state.get('complaint_month')
                 if updated['result']['order']:
                     enrich_order(updated)
                     order = updated['result']['order']
                     add_evidence(updated, {'system_version': order['system_version'], 'order_id': order['order_id']})
+                assess_corporate(updated)
                 updated['messages'] = state['messages'] + [{'role':'user', 'text':'[Order reference provided]'}, {'role':'assistant', 'text':'Order candidates checked; see the result.'}]
                 updated['_stored'] = state['_stored']
                 if not store.update(session_id, updated):
@@ -513,6 +560,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if body.selected_candidate and needs_evidence:
             enrich_order(state)
             add_evidence(state, body.selected_candidate.model_dump())
+            assess_corporate(state)
         state['messages'].extend([{'role': 'user', 'text': '[Follow-up withheld]'}, {'role': 'assistant', 'text': 'Follow-up processed; see the saved result.'}])
         if not store.update(session_id, state):
             return error(409, 'SESSION_CONFLICT', 'The session changed. Please retry.')

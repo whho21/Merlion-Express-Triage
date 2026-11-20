@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SAMPLE_EMAILS } from '../../fixtures/complaints.js';
+import { hasEmailDateHeader, todayLocal } from '../../utils/emailDate.js';
 import styles from './Triage.module.css';
 
 const MIN_LENGTH = 20;
@@ -7,26 +8,29 @@ const MAX_LENGTH = 8000;
 
 // Lesson 2.11: validate on submit and on blur; field-level error message.
 // (Yup is the class library; plain checks are used here to avoid a new dependency for two rules.)
-function validate(text) {
+function validate(text, emailDate, hasDateHeader) {
   const t = text.trim();
   if (!t) return 'Paste the customer email first.';
   if (/^\S+@\S+\.\S+$/.test(t)) return "That looks like an email address. Paste the full complaint email (subject and message), not just the sender's address.";
   if (t.length < MIN_LENGTH) return `That looks too short to triage. Paste the full complaint email (at least ${MIN_LENGTH} characters).`;
   if (t.length > MAX_LENGTH) return `Please paste one email at a time (max ${MAX_LENGTH} characters).`;
+  // Issue #45: without a date, orders created after the email are wrongly offered.
+  if (!hasDateHeader && !emailDate) return 'The pasted email has no Date: line. Enter the date the email was received.';
   return null;
 }
 
-export default function ComplaintForm({ value, onChange, onSubmit, submitting, isMock }) {
+export default function ComplaintForm({ value, emailDate, onEmailDateChange, onChange, onSubmit, submitting, isMock }) {
   const [error, setError] = useState(null);
   const [touched, setTouched] = useState(false);
   const [scenario, setScenario] = useState('');
+  const hasDateHeader = hasEmailDateHeader(value);
 
   function handleSubmit(e) {
     e.preventDefault();
-    const err = validate(value);
+    const err = validate(value, emailDate, hasDateHeader);
     setError(err);
     setTouched(true);
-    if (!err) onSubmit({ emailText: value, simulateFailure: scenario === 'error' });
+    if (!err) onSubmit({ emailText: value, emailDate: hasDateHeader ? undefined : emailDate, simulateFailure: scenario === 'error' });
   }
 
   function loadSample(id) {
@@ -71,16 +75,43 @@ export default function ComplaintForm({ value, onChange, onSubmit, submitting, i
         placeholder={'Subject: …\n\nPaste the full customer email here.'}
         onChange={(e) => {
           onChange(e.target.value);
-          if (touched) setError(validate(e.target.value));
+          if (touched) setError(validate(e.target.value, emailDate, hasEmailDateHeader(e.target.value)));
         }}
         onBlur={() => {
           setTouched(true);
-          setError(validate(value));
+          setError(validate(value, emailDate, hasDateHeader));
         }}
         aria-invalid={Boolean(touched && error)}
-        aria-describedby="email-help email-error"
+        aria-describedby="email-help email-date-help email-error"
         disabled={submitting}
       />
+      {hasDateHeader ? (
+        <p id="email-date-help" className={`${styles.dateHelp} ${styles.helpText}`} style={{ marginTop: 'var(--space-3)' }}>
+          Using the email's <code>Date:</code> line as the order cutoff — orders created after that date are not offered.
+        </p>
+      ) : (
+        <div id="email-date-help" className={styles.dateRow}>
+          <label htmlFor="email-date" className={styles.dateLabel}>
+            Email date
+            <input
+              id="email-date"
+              type="date"
+              className={styles.dateInput}
+              value={emailDate}
+              max={todayLocal()}
+              onChange={(e) => {
+                onEmailDateChange(e.target.value);
+                if (touched) setError(validate(value, e.target.value, false));
+              }}
+              aria-describedby="email-date-note"
+              disabled={submitting}
+            />
+          </label>
+          <p id="email-date-note" className={styles.dateHelp}>
+            The pasted email has no <code>Date:</code> line. Enter the date it was received so orders created after that date are not offered (issue #45).
+          </p>
+        </div>
+      )}
       <div className={styles.formFooter}>
         <p id="email-help" className={styles.helpText}>
           Personal data (phone, email, NRIC, unit no.) is masked before it is shown or stored. The assistant only recommends; it never pays or messages customers.

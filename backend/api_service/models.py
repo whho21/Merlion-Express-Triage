@@ -1,4 +1,5 @@
 """Validated public complaint and session contracts."""
+from datetime import date
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -15,12 +16,26 @@ class Identity(StrictModel):
 class ComplaintRequest(StrictModel):
     email_text: str = Field(min_length=1, max_length=20000)
     session_id: str | None = None
+    # The email client's Date header is preferred, but a user who pasted only
+    # the body can supply the received date explicitly (YYYY-MM-DD).
+    email_date: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
 
     @field_validator('email_text')
     @classmethod
     def nonblank(cls, value):
         if not value.strip():
             raise ValueError('blank')
+        return value
+
+    @field_validator('email_date')
+    @classmethod
+    def real_date(cls, value):
+        if value is None:
+            return value
+        try:
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError('invalid date') from exc
         return value
 
 

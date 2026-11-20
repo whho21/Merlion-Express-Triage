@@ -24,11 +24,12 @@ export function TriageProvider({ children }) {
   const actions = useMemo(
     () => ({
       setEmailText: (text) => dispatch({ type: 'setEmailText', text }),
+      setEmailDate: (value) => dispatch({ type: 'setEmailDate', value }),
 
-      submit: ({ emailText, simulateFailure = false }) =>
+      submit: ({ emailText, emailDate, simulateFailure = false }) =>
         run(
-          { kind: 'submit', payload: { emailText, simulateFailure } },
-          () => submitComplaint({ emailText, simulateFailure }),
+          { kind: 'submit', payload: { emailText, emailDate, simulateFailure } },
+          () => submitComplaint({ emailText, emailDate, simulateFailure }),
           'Complaint email submitted',
         ),
 

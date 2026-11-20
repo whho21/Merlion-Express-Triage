@@ -24,6 +24,10 @@ Honest limits (documented, not hidden):
   candidates expose only a masked postal sector.
 - Contact/case-log cross references (TOOL-05 contact_context) are not used as
   automatic matches; that evidence stays out until B reviews it.
+- `case_customer(order_id)` reads only the complaint-record customer for one
+  order number (identity confirmation); `corporate_history(account, month)`
+  counts logged complaints for a business account (client Q16/Q17). Neither
+  returns free text to the API response.
 
 Configuration (all optional; environment overrides the project-root .env):
     CAPSTONE_DB_HOST (127.0.0.1), CAPSTONE_DB_PORT (3306),
@@ -35,9 +39,10 @@ Requires `mysql-connector-python` (in backend/api_service/requirements.txt).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -154,6 +159,63 @@ class MySqlProvider:
         return self._result('found' if rows else 'not_found',
                             [self._candidate(row) for row in rows],
                             version, received_date)
+
+    def case_customer(self, number):
+        """Return the distinct complaint-record customers logged for one order number.
+
+        The names stay inside the API; the caller only compares them with the
+        verified order customer and asks the user when they disagree.
+        """
+        if type(number) is not int or number <= 0:
+            raise SqlProviderError('invalid case-log identity')
+        with self._cursor() as cursor:
+            cursor.execute(
+                "SELECT CAST(raw_values AS CHAR) FROM raw_case_log"
+                " WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_values, '$.\"Order Ref\".value')) = %s",
+                (str(number),),
+            )
+            rows = cursor.fetchall()
+        names = set()
+        for row in rows:
+            try:
+                entry = json.loads(row[0]).get('Customer')
+            except (ValueError, TypeError, IndexError):
+                continue
+            value = entry.get('value') if isinstance(entry, dict) else None
+            if isinstance(value, str) and value.strip():
+                names.add(' '.join(value.split()))
+        if not names:
+            return {'status': 'not_found', 'customers': []}
+        return {'status': 'found', 'customers': sorted(names)}
+
+    def corporate_history(self, account, month):
+        """Count one account's logged complaints in a calendar month (client Q16/Q17)."""
+        if not re.fullmatch(r'MERL-C-\d{4}', account, re.I) or not re.fullmatch(r'\d{4}-\d{2}', month):
+            raise SqlProviderError('invalid corporate history request')
+        try:
+            start = date.fromisoformat(month + '-01')
+        except ValueError as exc:
+            raise SqlProviderError('invalid corporate history request') from exc
+        next_month = date(start.year + (start.month == 12), 1 if start.month == 12 else start.month + 1, 1)
+        with self._cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT COUNT(*)
+                FROM clean_cases
+                WHERE opened_on >= %s AND opened_on < %s
+                  AND UPPER(JSON_UNQUOTE(JSON_EXTRACT(review_flags, '$.corporate_account'))) = %s
+                """,
+                (start, next_month, account.upper()),
+            )
+            count = int(cursor.fetchone()[0])
+        identity = {'account': account.upper(), 'month': month}
+        result = {'status': 'found' if count else 'not_found', **identity, 'count': count}
+        if count:
+            result['citation'] = {'type': 'sql', 'source_id': 'sql:clean_cases',
+                                  'ref': 'merlion_express.clean_cases',
+                                  'locator': f"corporate:{account.upper()}:{month}",
+                                  'record_key': identity}
+        return result
 
     def delivery_history(self, system_version, order_id):
         """Read latest delivery and stable driver evidence for one composite identity."""
