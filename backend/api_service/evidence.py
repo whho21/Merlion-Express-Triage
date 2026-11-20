@@ -187,6 +187,6 @@ class EvidenceService:
             bundle['evidence'] = [self._card(key, 'failed', 'Sources changed during the request; retry after publication.')
                                   for key in ('pod', 'policy')]
             bundle['citations'] = []
-        bundle['limitations'].append('Delivery/GPS facts and full rate/policy assessment require the reviewed structured tools.')
+        bundle['limitations'].append('Full rate and policy assessment require reviewed tools.')
         bundle['limitations'].append('Evidence is a saved source snapshot; session recovery does not refresh it.')
         return bundle

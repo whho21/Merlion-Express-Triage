@@ -8,6 +8,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from datetime import datetime
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from backend.unstructured.emails import classify
 from .evidence import EvidenceService
+from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
 from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
@@ -141,6 +143,85 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             # An unavailable optional lookup leaves the verified order usable.
             state['result']['limitations'].append('Order zone and driver could not be checked.')
 
+    def add_delivery(state, identity):
+        result = state['result']
+        card = {'key': 'delivery', 'title': 'Delivery record', 'status': 'failed',
+                'summary': 'Delivery records could not be checked.', 'facts': [], 'citations': []}
+        driver_code = delivered_time = None
+
+        def source_for(sources, source_id, ref, locator, record_key):
+            if not isinstance(sources, list):
+                return None
+            expected = {'source_id': source_id, 'type': 'sql', 'ref': ref,
+                        'locator': locator, 'record_key': record_key}
+            return next((s for s in sources if isinstance(s, dict)
+                         and all(s.get(key) == value for key, value in expected.items())), None)
+
+        class DeliveryCall:
+            def resolve(self, _):
+                return provider.delivery_history(identity['system_version'], identity['order_id'])
+
+        try:
+            data = calls.resolve(DeliveryCall(), '', timeout, tool='delivery_history')
+        except DependencyError:
+            data = None
+        if isinstance(data, dict) and data.get('status') == 'not_found':
+            card.update(status='not_found', summary='No delivery record was found for this order.')
+        elif isinstance(data, dict) and data.get('status') == 'found':
+            sources, delivery = data.get('citations'), data.get('delivery')
+            source = source_for(sources, 'sql:deliveries', 'merlion_express.deliveries',
+                                'system_version/order_id/latest', identity)
+            if source and isinstance(delivery, dict):
+                citations = result['citations']
+                existing = next((c for c in citations if all(c.get(k) == source.get(k)
+                                for k in ('source_id', 'type', 'ref', 'locator', 'record_key'))), None)
+                if existing is None:
+                    existing = dict(source, n=len(citations) + 1)
+                    citations.append(existing)
+                facts = []
+                value = delivery.get('delivered_time')
+                if isinstance(value, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}', value):
+                    try:
+                        datetime.fromisoformat(value)
+                    except ValueError:
+                        pass
+                    else:
+                        facts.append(('Recorded delivery time (timezone unverified)', value))
+                        delivered_time = value
+                value = delivery.get('outcome')
+                if isinstance(value, str) and value.upper() in {'DELIVERED', 'FAILED', 'ATTEMPTED', 'FAILED_ATTEMPT', 'RETURNED'}:
+                    facts.append(('Recorded outcome', value.upper()))
+                value = delivery.get('was_late')
+                if type(value) is bool:
+                    facts.append(('Recorded late', 'Yes' if value else 'No'))
+                card.update(status='found', summary='Latest recorded delivery event; the export does not establish a complete attempt history.', facts=facts, citations=[existing['n']])
+                driver = data.get('driver')
+                if isinstance(driver, dict):
+                    driver_id, code = driver.get('driver_id'), driver.get('driver_code')
+                    valid_id = type(driver_id) is int and driver_id > 0
+                    valid_code = isinstance(code, str) and re.fullmatch(r'DRV[0-9]+', code)
+                    driver_source = source_for(sources, 'sql:drivers', 'merlion_express.drivers',
+                                               'driver_id', {'driver_id': driver_id})
+                    if valid_id and valid_code and driver_source and result['order'].get('driver_code') == code:
+                        driver_code = code
+        result['evidence'].append(card)
+
+        class GpsCall:
+            def resolve(self, _):
+                return gps.lookup(driver_code, delivered_time)
+        try:
+            outcome = calls.resolve(GpsCall(), '', timeout, tool='gps')
+        except DependencyError:
+            outcome = {'status': 'failed', 'summary': 'GPS could not be checked in time or is unavailable.', 'citations': []}
+        gps_card = {'key': 'gps', 'title': 'GPS', 'status': outcome['status'], 'summary': outcome['summary'], 'facts': outcome.get('facts', []), 'citations': []}
+        for source in outcome['citations']:
+            entry = dict(source, n=len(result['citations']) + 1)
+            result['citations'].append(entry)
+            gps_card['citations'].append(entry['n'])
+        if outcome.get('version'):
+            state.setdefault('source_versions', {})[outcome['ref']] = outcome['version']
+        result['evidence'].append(gps_card)
+
     def add_evidence(state, identity):
         result = copy.deepcopy(state['result'])
         class EvidenceCall:
@@ -156,6 +237,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             state['result'] = ComplaintResult.model_validate(result).model_dump()
         except Exception:
             state['result']['limitations'].append('Cached evidence could not be checked; no resolution can be recommended.')
+        add_delivery(state, identity)
 
     @app.get('/api/health')
     def health():
