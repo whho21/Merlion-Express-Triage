@@ -641,6 +641,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 # operational snapshot and its citation references.
                 'zone': previous_order.zone if previous_order else None,
                 'driver_code': previous_order.driver_code if previous_order else None,
+                'created': verified.created,
                 'promised_date': verified.promised_date,
                 'citations': previous_order.citations if previous_order else offered.citations,
             }

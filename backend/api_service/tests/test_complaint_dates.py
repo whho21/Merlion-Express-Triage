@@ -92,6 +92,7 @@ def test_revalidation_uses_original_date(tmp_path):
         result = client.post('/api/complaints', json={'email_text':
             'Date: Sat, 13 Jun 2026 10:00:00 +0800\n\nOrder 32460'}).json()
         assert result['order']['order_id'] == 32460
+        assert result['order']['created'] == '2026-06-12'
         response = client.post('/api/sessions/' + result['session_id'] + '/messages',
                                json={'selected_candidate': {'system_version': 'v2', 'order_id': 32460}})
         assert response.status_code == 200

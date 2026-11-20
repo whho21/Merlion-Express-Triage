@@ -272,6 +272,10 @@ function OrderCard({ order }) {
           <dd>{show(order.driver_code)}</dd>
         </div>
         <div className={styles.factRow}>
+          <dt>Order date</dt>
+          <dd>{show(order.created)}</dd>
+        </div>
+        <div className={styles.factRow}>
           <dt>Promised</dt>
           <dd>{show(order.promised_date)}</dd>
         </div>
