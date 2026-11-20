@@ -1,7 +1,7 @@
 # Review
 
 - **Date-Timestamp**: YYYY-MM-DD HH:MM SGT
-- **From**: reviewer name
+- **From**: reviewer, not agent name
 - **To**:
     - developer 1 name
     - developer 2 name
