@@ -60,6 +60,8 @@ Corporate accounts (`MERL-C-####`) follow client Q16/Q17: the verified count of 
 
 A compliment (`compliment` category, first classifier rule) needs no order lookup: the API answers `not_found` with "This is a compliment, not a complaint. No action needed. Pass the thanks to driver DRV-###." and never asks for an order. A compliment is not counted as a complaint anywhere; the weekly report already excludes compliment categories from the published case log. A guardrail refusal still wins over a compliment.
 
+Paste hygiene (issue #49): a box holding two or more emails (two or more `Date:`/`From:` header lines) is never mixed into one complaint. The API returns `ambiguous` with "This box holds N emails from M senders (dates). Please triage one email at a time." before any order lookup, with no candidates, order details or evidence cards. A later message with a single email is triaged fresh with its own date. When one email legitimately names several orders, the clarification names them: "This email names 2 orders: 30561, 23217. Which order is relevant?"
+
 Resolution Guide v2 wrong-address rule: when the POD photo and the order record agree, the recommendation is `Reject` at agent level, shown next to the block warning. When the client's case log records a different handling for that order, the API adds a `resolution` conflict with both citations and asks the team to confirm which to follow; it never silently picks one.
 
 ### HTTP-02 — follow up or clarify

@@ -230,6 +230,37 @@ def _normalise_name(value):
     return ' '.join(re.sub(r'[^a-z0-9]+', ' ', value.casefold()).split())
 
 
+def multiple_emails(text):
+    """Detect two or more emails pasted into one box (issue #49).
+
+    Two or more `Date:` or `From:` header lines mean the box holds more than one
+    customer's email. `From:` is counted anywhere because a pasted email often
+    starts mid-line right after the previous one. Returns the clarification
+    question, or None for a single email. A quoted or forwarded header line
+    inside a body can trigger this; the answer is the same — triage one email
+    at a time.
+    """
+    date_lines = re.findall(r'(?m)^Date\s*:[ \t]*(.+)$', text or '')
+    from_lines = re.findall(r'From\s*:[ \t]*([^\n]+)', text or '')
+    count = max(len(date_lines), len(from_lines))
+    if count < 2:
+        return None
+    dates = []
+    for value in date_lines:
+        try:
+            parsed = parsedate_to_datetime(value.strip())
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if parsed.tzinfo is None:
+            continue
+        dates.append(parsed.astimezone(ZoneInfo('Asia/Singapore')).strftime('%-d %b'))
+    senders = {value.strip().casefold() for value in from_lines if value.strip()}
+    sender_part = f' from {len(senders)} senders' if len(senders) > 1 else ''
+    date_part = f' ({" and ".join(dates)})' if dates else ''
+    return (f'This box holds {count} emails{sender_part}{date_part}. '
+            'Please triage one email at a time.')
+
+
 def case_identity_mismatch(provider, timeout, calls, order_id, customer):
     """Compare the complaint record's customer with the verified order customer.
 
@@ -295,6 +326,13 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         result.guardrail = {'code': 'POLICY_OVERRIDE_ATTEMPT', 'pii_masked': []}
         result.abstention = {'reason': 'This request cannot override the applicable rules.'}
     else:
+        # Paste hygiene (issue #49): never look up orders across two emails.
+        mixed = multiple_emails(text)
+        if mixed:
+            result.status = 'ambiguous'
+            result.clarification = {'question': mixed, 'hint': 'Clear the box, paste one customer email, then triage again.'}
+            result.abstention = {'reason': mixed}
+            return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': None, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'One email at a time is needed.'}]}
         if classify('', text) == 'compliment':
             # A compliment needs no order lookup (issue #47); no complaint is logged.
             result.status = 'not_found'
@@ -323,7 +361,13 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         result.candidates, result.citations = candidates, citations
         if len(candidates) > 1:
             result.status = 'ambiguous'
-            result.clarification = {'question': 'Which order is relevant?', 'hint': 'Choose one of the listed candidates.'}
+            numbers = sorted({str(c.order_id) for c in candidates})
+            if len(numbers) > 1:
+                # Say which orders are in play when one email names several (issue #49).
+                question = f'This email names {len(numbers)} orders: {", ".join(numbers)}. Which order is relevant?'
+            else:
+                question = 'Which order is relevant?'
+            result.clarification = {'question': question, 'hint': 'Choose one of the listed candidates.'}
             result.abstention = {'reason': 'The order identity is ambiguous.'}
         elif len(candidates) == 1:
             customer, postal = verified_order_fields(raw, candidates[0])

@@ -464,10 +464,13 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         """Verified 3+ complaints per month on a business account → Head of CX."""
         if state.get('category') == 'compliment':
             return
+        result = state['result']
+        if not result.get('order') and not result.get('candidates'):
+            # Nothing triageable yet (paste error, no order given); wait for the order.
+            return
         account, month = state.get('corporate_account'), state.get('complaint_month')
         if not account or not month or not hasattr(provider, 'corporate_history'):
             return
-        result = state['result']
         if any(card.get('key') == 'corporate' for card in result['evidence']):
             return
 

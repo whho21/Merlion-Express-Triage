@@ -114,7 +114,7 @@ export default function ComplaintForm({ value, emailDate, onEmailDateChange, onC
       )}
       <div className={styles.formFooter}>
         <p id="email-help" className={styles.helpText}>
-          Personal data (phone, email, NRIC, unit no.) is masked before it is shown or stored. The assistant only recommends; it never pays or messages customers.
+          Paste one customer email — two emails in one box are not triaged. Personal data (phone, email, NRIC, unit no.) is masked before it is shown or stored. The assistant only recommends; it never pays or messages customers.
         </p>
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Triaging…' : 'Triage complaint'}
