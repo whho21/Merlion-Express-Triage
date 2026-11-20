@@ -21,8 +21,19 @@ pip install -r backend/unstructured/requirements.txt          # optional: faiss-
 python -m backend.unstructured.build_index                    # vector index (SQLite + FAISS); local embeddings, free
 python -m backend.unstructured.evals                          # A's 21 eval cases: PASS / FAIL / PENDING
 python -m backend.unstructured.ask                            # type a question, see the rule + emails and the search method
-python -m unittest discover -s backend/unstructured/tests -t .   # 122 unit tests, synthetic data, no network
+python -m backend.unstructured.run_log                        # rewrite the run log page (no customer data), free
+python -m unittest discover -s backend/unstructured/tests -t .   # 127 unit tests, synthetic data, no network
 ```
+
+## Run log: how each file was made
+
+**[docs/04-Testing_Evals/A_run_log.md](../../docs/04-Testing_Evals/A_run_log.md)** shows, for every output file, the
+command that made it, what it was made from, the model or parser version, when it was last made, the result
+counts, the checks (photos vs the database: 80 of 80) and the cost, plus every AI run and a summary of tool calls.
+It has **no customer data**: `run_log.py` copies only counts, dates, versions, statuses, error codes, tokens and
+costs from the local logs, then refuses to write the page if it finds an email address or phone-like number.
+The raw logs (`manifest.json`, `image_manifest.json`, `spend_log.jsonl`, `telemetry.jsonl`) stay in
+`output/unstructured/`, which git ignores.
 
 The image run needs the **team** key: `OPENAI_API_KEY=` in this repo's own `.env` (from the team's NTULearn item).
 It never reads a `.env` in a parent folder, so the class key is never spent by accident. Optional settings:
@@ -51,6 +62,7 @@ record is `docs/04-Testing_Evals/api_spend.md`. First full run (16 Nov): 81 imag
 | `local_embed.py` | Free, offline embeddings with numpy: TF-IDF over words + character n-grams (typo-tolerant, no synonyms). |
 | `ask.py` | Try the search by hand (`python -m backend.unstructured.ask`). |
 | `evals.py` | Runs `evals/developer_a_cases.json`. |
+| `run_log.py` | Writes the run log page (`docs/04-Testing_Evals/A_run_log.md`) from the local logs: allow-listed fields only, no customer data, leak check before writing. |
 | `masking.py` | Shared helper for B/C/D. `mask_text`: emails, NRIC, phones, unit numbers, postal codes, block numbers. `privacy_guard`: all of that plus street addresses and personal names (Title Case, CAPS or lower case); use it on any text sent to an AI endpoint. |
 
 Record shapes, envelopes and telemetry: `docs/02-Design/contracts.md` sections 2–6. Traps: `docs/05-Reviews/trap_list.md`.
