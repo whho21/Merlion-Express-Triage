@@ -1,12 +1,8 @@
 """Weekly reporting boundary for HTTP-04/05 (`/api/weekly/weeks`, `/api/weekly`).
 
-B (Jenn) computes the aggregates; this module only exposes them (contracts
-"Weekly summary": B computes; C exposes). The source is injectable like the
-structured provider: the production default is unavailable and stays honest
-(empty week list, 503 with limitations) until B's reviewed data lands.
-
-Definitions recorded below are C's proposed defaults pending B's confirmation
-(client Q01–Q06; catalog section 8 "Reporting definitions"):
+The live app uses the MySQL reporting views after a readiness check.
+Default and test apps can inject a different source. Dated canonical
+cases define week coverage, including weeks with only compliments.
 
 - Week: Monday–Sunday, Asia/Singapore, by case-log Date Opened.
 - Canonical complaint: one case per deduplicated group; duplicates are merged
@@ -21,10 +17,12 @@ Definitions recorded below are C's proposed defaults pending B's confirmation
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager, suppress
 from datetime import date, timedelta
-import os
 
 import mysql.connector
+
+from .sql_provider import _config
 
 WEEK_START_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
 
@@ -57,7 +55,12 @@ class UnavailableWeeklySource:
     available = False
     synthetic = False
 
+    def __init__(self, failed=False):
+        self.failed = failed
+
     def weeks(self):
+        if self.failed:
+            raise WeeklyUnavailable('weekly reporting is unavailable')
         # Catalog HTTP-04: an empty list is the honest no-available-weeks answer.
         return []
 
@@ -76,61 +79,70 @@ class MySqlWeeklySource:
 
     @staticmethod
     def _connect():
-        return mysql.connector.connect(
-            host=os.environ.get('CAPSTONE_DB_HOST', '127.0.0.1'),
-            port=int(os.environ.get('CAPSTONE_DB_PORT', '3306')),
-            user=os.environ.get('CAPSTONE_DB_USER', 'root'),
-            password=os.environ.get('CAPSTONE_DB_PASSWORD', 'capstone'),
-            database=os.environ.get('CAPSTONE_DB_NAME', 'merlion_express'),
-            charset='utf8mb4',
-            connection_timeout=3,
-        )
+        return mysql.connector.connect(**_config(), charset='utf8mb4', connection_timeout=3)
 
-    def _fetchall(self, query, params=()):
-        connection = self._connection_factory()
+    @contextmanager
+    def _snapshot(self):
+        connection = None
+        cursor = None
         try:
+            connection = self._connection_factory()
+            connection.start_transaction(isolation_level='REPEATABLE READ', consistent_snapshot=True, readonly=True)
             cursor = connection.cursor(dictionary=True)
-            cursor.execute(query, params)
-            return cursor.fetchall()
+            yield cursor
+        except WeeklySourceError:
+            raise
+        except Exception as exc:
+            raise WeeklyUnavailable('weekly reporting is unavailable') from exc
         finally:
-            try:
-                cursor.close()
-            except Exception:
-                pass
-            connection.close()
+            if cursor is not None:
+                with suppress(Exception):
+                    cursor.close()
+            if connection is not None:
+                with suppress(Exception):
+                    connection.close()
+
+    def check_ready(self):
+        # Exercise all reporting inputs independently of the orders provider.
+        with self._snapshot() as cursor:
+            cursor.execute('SELECT opened_on FROM clean_cases WHERE opened_on IS NOT NULL LIMIT 1')
+            if not cursor.fetchall():
+                raise WeeklyUnavailable('weekly reporting is unavailable')
+            cursor.execute('SELECT week_start, reporting_zone, complaints FROM view_weekly_complaints_by_zone LIMIT 1')
+            cursor.fetchall()
+            cursor.execute('SELECT week_start, driver_code, complaints FROM view_weekly_complaints_by_driver LIMIT 1')
+            cursor.fetchall()
 
     def weeks(self):
-        rows = self._fetchall(
-            """
-            SELECT DISTINCT week_start
-            FROM view_weekly_complaints_by_zone
-            ORDER BY week_start
-            """
-        )
+        with self._snapshot() as cursor:
+            cursor.execute("""
+                SELECT DISTINCT DATE_SUB(opened_on, INTERVAL WEEKDAY(opened_on) DAY) AS week_start
+                FROM clean_cases WHERE opened_on IS NOT NULL ORDER BY week_start
+            """)
+            rows = cursor.fetchall()
         return [row['week_start'].isoformat() for row in rows]
 
     def result(self, week_start):
         validate_week_start(week_start)
         week_end = date.fromisoformat(week_start) + timedelta(days=6)
-
-        zone_rows = self._fetchall(
-            """
-            SELECT reporting_zone, complaints
-            FROM view_weekly_complaints_by_zone
-            WHERE week_start = %s
-            ORDER BY reporting_zone
-            """,
-            (week_start,),
-        )
-        driver_rows = self._fetchall(
-            """
-            SELECT driver_code, complaints
-            FROM view_weekly_complaints_by_driver
-            WHERE week_start = %s
-            ORDER BY complaints DESC, driver_code
-            """,
-            (week_start,),
-        )
+        with self._snapshot() as cursor:
+            cursor.execute("""
+                SELECT opened_on FROM clean_cases
+                WHERE opened_on >= %s AND opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                LIMIT 1
+            """, (week_start, week_start))
+            if not cursor.fetchall():
+                raise WeeklyNotFound()
+            cursor.execute("""
+                SELECT reporting_zone, complaints FROM view_weekly_complaints_by_zone
+                WHERE week_start = %s ORDER BY reporting_zone
+            """, (week_start,))
+            zone_rows = cursor.fetchall()
+            cursor.execute("""
+                SELECT driver_code, complaints FROM view_weekly_complaints_by_driver
+                WHERE week_start = %s ORDER BY complaints DESC, driver_code
+            """, (week_start,))
+            driver_rows = cursor.fetchall()
 
         zone_complaints = sum(int(row['complaints']) for row in zone_rows)
         driver_complaints = sum(int(row['complaints']) for row in driver_rows)
@@ -162,7 +174,7 @@ class MySqlWeeklySource:
             },
             'definitions': [
                 ['Week', 'Monday-Sunday, Asia/Singapore, by Date Opened'],
-                ['Canonical complaint', '500 canonical cases under client-dedup-v1'],
+                ['Canonical complaint', 'Cases in the published clean case log; compliment categories excluded'],
                 ['Zone', 'Operations zone or Unknown'],
                 ['Driver', 'Driver code or Unknown'],
             ],
@@ -171,8 +183,8 @@ class MySqlWeeklySource:
                 'complaints': zone_complaints,
                 'duplicates_merged': None,
                 'compliments_excluded': None,
-                'unknown_zone': None,
-                'unknown_driver': None,
+                'unknown_zone': sum(int(row['complaints']) for row in zone_rows if row['reporting_zone'] == 'Unknown'),
+                'unknown_driver': sum(int(row['complaints']) for row in driver_rows if row['driver_code'] == 'Unknown'),
                 'refunds_sgd': None,
                 'vouchers_sgd': None,
                 'approvals_needed': None,

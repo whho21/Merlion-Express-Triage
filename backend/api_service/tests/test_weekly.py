@@ -3,8 +3,10 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from backend.api_service.app import create_app
-from backend.api_service.weekly import MySqlWeeklySource, WeeklyUnavailable
+from unittest.mock import patch
+
+from backend.api_service.app import create_app, create_live_app
+from backend.api_service.weekly import MySqlWeeklySource, WeeklyUnavailable, WeeklyNotFound
 from evals.weekly_fixture import FixtureWeeklySource
 
 
@@ -28,6 +30,9 @@ class FakeWeeklyConnection:
     def __init__(self, cursor):
         self.cursor_instance = cursor
 
+    def start_transaction(self, **kwargs):
+        self.transaction = kwargs
+
     def cursor(self, dictionary=False):
         return self.cursor_instance
 
@@ -36,7 +41,7 @@ class FakeWeeklyConnection:
 
 
 class MySqlWeeklySourceTests(unittest.TestCase):
-    def test_weeks_reads_view_dates(self):
+    def test_weeks_reads_dated_case_coverage(self):
         import datetime
 
         cursor = FakeWeeklyCursor([
@@ -52,6 +57,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
 
     def test_result_reconciles_zone_and_driver_totals(self):
         cursor = FakeWeeklyCursor([
+            [{'opened_on': '2026-02-16'}],
             [{'reporting_zone': 'Central', 'complaints': 3},
              {'reporting_zone': 'Unknown', 'complaints': 2}],
             [{'driver_code': 'DRV001', 'complaints': 4},
@@ -62,11 +68,14 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         )
         result = source.result('2026-02-16')
         self.assertEqual(result['totals']['complaints'], 5)
+        self.assertEqual(result['totals']['unknown_zone'], 2)
+        self.assertEqual(result['totals']['unknown_driver'], 1)
         self.assertEqual(result['by_zone'][0]['zone'], 'Central')
         self.assertEqual(result['by_driver'][0]['driver_code'], 'DRV001')
 
     def test_mismatched_zone_and_driver_totals_raise(self):
         cursor = FakeWeeklyCursor([
+            [{'opened_on': '2026-02-16'}],
             [{'reporting_zone': 'Central', 'complaints': 3}],
             [{'driver_code': 'DRV001', 'complaints': 2}],
         ])
@@ -75,6 +84,42 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         )
         with self.assertRaises(WeeklyUnavailable):
             source.result('2026-02-16')
+
+    def test_coverage_and_single_snapshot(self):
+        cursor = FakeWeeklyCursor([[{'opened_on': '2026-02-16'}], [], []])
+        connection = FakeWeeklyConnection(cursor)
+        source = MySqlWeeklySource(connection_factory=lambda: connection)
+        result = source.result('2026-02-16')
+        self.assertEqual(result['totals']['complaints'], 0)
+        self.assertEqual(result['totals']['unknown_zone'], 0)
+        self.assertTrue(connection.transaction['consistent_snapshot'])
+        self.assertEqual(len(cursor.executed), 3)
+        cursor = FakeWeeklyCursor([[]])
+        with self.assertRaises(WeeklyNotFound):
+            MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
+
+    def test_database_failure_is_sanitized_on_both_routes(self):
+        def broken():
+            raise RuntimeError('secret database detail')
+        client = TestClient(create_app(weekly_source=MySqlWeeklySource(connection_factory=broken)))
+        for path in ['/api/weekly/weeks', '/api/weekly?week_start=2026-02-16']:
+            response = client.get(path)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()['error']['code'], 'DEPENDENCY_UNAVAILABLE')
+            self.assertNotIn('secret', response.text)
+
+    def test_live_factory_checks_weekly_independently(self):
+        from backend.api_service.sql_provider import SqlProviderError
+        with patch('backend.api_service.sql_provider.MySqlProvider.check_ready', side_effect=SqlProviderError()), \
+             patch.object(MySqlWeeklySource, 'check_ready'):
+            app = create_live_app()
+            self.assertTrue(TestClient(app).get('/api/health').json()['features']['weekly'])
+        with patch('backend.api_service.sql_provider.MySqlProvider.check_ready'), \
+             patch.object(MySqlWeeklySource, 'check_ready', side_effect=WeeklyUnavailable()):
+            client = TestClient(create_live_app())
+            self.assertFalse(client.get('/api/health').json()['features']['weekly'])
+            self.assertEqual(client.get('/api/weekly/weeks').status_code, 503)
+            self.assertEqual(client.get('/api/weekly?week_start=2026-02-16').status_code, 503)
 
 
 class UnavailableSourceTests(unittest.TestCase):

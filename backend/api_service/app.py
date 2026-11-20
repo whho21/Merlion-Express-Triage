@@ -19,7 +19,7 @@ from .evidence import EvidenceService
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
 from .service import BoundedCalls, DependencyError, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
-from .weekly import UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
+from .weekly import MySqlWeeklySource, UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
 
 log = logging.getLogger('merlion.api')
 if not log.hasHandlers():
@@ -159,7 +159,12 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     @app.get('/api/health')
     def health():
-        return {'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded', 'features': {'triage': bool(getattr(provider, 'available', False)), 'weekly': bool(getattr(weekly_source, 'available', False)), 'sessions': True, 'semantic_retrieval': False}, 'limitations': ['Structured lookup requires a configured provider.', 'Weekly reporting requires the reviewed aggregate source.']}
+        limitations = []
+        if not getattr(provider, 'available', False):
+            limitations.append('Structured lookup requires a configured provider.')
+        if not getattr(weekly_source, 'available', False):
+            limitations.append('Weekly reporting requires the reviewed aggregate source.')
+        return {'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded', 'features': {'triage': bool(getattr(provider, 'available', False)), 'weekly': bool(getattr(weekly_source, 'available', False)), 'sessions': True, 'semantic_retrieval': False}, 'limitations': limitations}
 
     @app.post('/api/complaints', response_model=ComplaintResult)
     def complaint(body: ComplaintRequest, request: Request):
@@ -288,8 +293,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     @app.get('/api/weekly/weeks')
     def weekly_weeks():
-        return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
-                'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
+        try:
+            return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
+                    'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
+        except WeeklyUnavailable:
+            return error(503, 'DEPENDENCY_UNAVAILABLE', 'Weekly reporting is unavailable. Please retry.', retryable=True)
 
     @app.get('/api/weekly', response_model=WeeklyResult)
     def weekly(week_start: str):
@@ -308,7 +316,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
 
 def create_live_app():
-    """Enable structured lookup only after a read-only seeded-orders check."""
+    """Enable each live data source after its independent read-only check."""
     from .sql_provider import MySqlProvider, SqlProviderError, readiness_issue
 
     provider = MySqlProvider()
@@ -318,7 +326,13 @@ def create_live_app():
         # Do not expose credentials or database errors in logs or health output.
         log.warning('Live database readiness: %s', readiness_issue(exc))
         provider = UnavailableProvider()
-    return create_app(provider=provider)
+    weekly_source = MySqlWeeklySource()
+    try:
+        weekly_source.check_ready()
+    except WeeklyUnavailable:
+        log.warning('Live weekly reporting readiness: reporting inputs unavailable.')
+        weekly_source = UnavailableWeeklySource(failed=True)
+    return create_app(provider=provider, weekly_source=weekly_source)
 
 
 app = create_app()

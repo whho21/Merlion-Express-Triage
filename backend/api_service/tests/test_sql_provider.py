@@ -44,6 +44,7 @@ class ConfigurationTests(unittest.TestCase):
         failure = SqlProviderError('private wrapper')
         failure.__cause__ = driver
         with patch.object(MySqlProvider, 'check_ready', side_effect=failure), \
+             patch('backend.api_service.weekly.MySqlWeeklySource.check_ready'), \
              patch('backend.api_service.app.create_app') as create, \
              self.assertLogs('merlion.api', level='WARNING') as logs:
             create_live_app()
