@@ -82,6 +82,76 @@ class RunLogTests(unittest.TestCase):
             self.assertNotIn(secret, page)
         self.assertEqual(run_log.leaks(page), [])
 
+    def test_text_in_fields_the_page_reads_is_never_copied(self):
+        """PR #43 review P1: put sensitive-looking text in every text field the page DOES read. None of it may
+        reach the page; it shows as 'other' / 'unknown' / '—' and the counts stay right."""
+        name, lower, upper = "Tan Ah Kow", "tan_ah_kow", "TAN_AH_KOW"
+        (self.out / "emails.jsonl").write_text("{}\n", encoding="utf-8")
+        (self.out / "manifest.json").write_text(json.dumps({
+            "run_at": name, "parsers": {"emails": name, "policy": lower},
+            "summary": {"emails": {"files": name, "status": {"ok": 1, name: 1}, "category": {"late": 1, lower: 2},
+                                   "with_order_number": "12 Bedok North Drive", "corporate": 0,
+                                   "pii_detected": {"phone": 1, name: 4}},
+                        "policy": {"files": 1, "chunks": name, "status": {lower: 1}}},
+            "files": [{"issues": [{"code": upper}, {"code": name}]}],
+        }), encoding="utf-8")
+        (self.out / "image_manifest.json").write_text(json.dumps({
+            "run_at": "2026-11-17T01:38:01+00:00", "prompts": {"pod": name, "ratecard": upper},
+            "summary": {"model": name,
+                        "pod": {"images": 1, "status": {name: 1}, "all_key_fields_match_sql": name,
+                                "flags": {lower: 3, "cod_conflict_with_sql": 1}},
+                        "ratecard": {"images": 1, "status": {"ok": 1}, "effective_from": [name, "2026-02-30"]}},
+        }), encoding="utf-8")
+        (self.out / "spend_log.jsonl").write_text(json.dumps(
+            {"run_at": "2026-11-16T07:24:18+00:00", "tool": lower, "model": name, "paid_calls": 1,
+             "est_cost_usd": 0.1}) + "\n", encoding="utf-8")
+        (self.out / "telemetry.jsonl").write_text("\n".join(json.dumps(r) for r in [
+            {"ts": name, "tool": lower, "status": name, "latency_ms": 5},
+            {"ts": "2026-11-20T03:00:00+00:00", "tool": "search_policy", "status": "failed", "error": upper},
+        ]) + "\n", encoding="utf-8")
+        page = self.build()
+        for secret in (name, lower, upper, "Tan", "Bedok", "2026-02-30"):
+            self.assertNotIn(secret, page)
+        self.assertEqual(run_log.leaks(page), [])
+        self.assertIn("parser `other`", page)  # version
+        self.assertIn("`other`, prompt `other`", page)  # model + prompt version
+        self.assertIn("— emails: ok 1, other 1", page)  # count not a number; unknown status summed as other
+        self.assertIn("Complaint types: late 1, other 2.", page)
+        self.assertIn("4 other numbers, 1 phone numbers", page)
+        self.assertIn("| `other` | 3 photos |", page)  # unknown flag
+        self.assertIn("| `other` | 2 files |", page)  # unknown issue codes
+        self.assertIn("effective from unknown, unknown.", page)
+        self.assertIn("| 2026-11-16 15:24 SGT | `other` | `other` | 1 |", page)  # spend tool + model
+        self.assertIn("| `search_policy` | 1 | failed 1 | `other` 1 |", page)  # unknown error code
+
+    def test_undated_price_list_shows_unknown(self):
+        """PR #43 review P2: an undated rate card (effective_from None) must not crash the page."""
+        (self.out / "image_manifest.json").write_text(json.dumps({
+            "summary": {"ratecard": {"images": 2, "effective_from": ["2026-04-01", None]}}}), encoding="utf-8")
+        self.assertIn("effective from 2026-04-01, unknown.", self.build())
+        (self.out / "image_manifest.json").write_text(json.dumps({
+            "summary": {"ratecard": {"images": 1, "effective_from": [None]}}}), encoding="utf-8")
+        page = self.build()
+        self.assertIn("effective from unknown.", page)
+        self.assertIn("## 5. Where the raw logs are", page)  # the rest of the page is still built
+
+    def test_wrong_shapes_in_the_logs_still_give_a_page(self):
+        """A log with lists, strings or nulls where the code expects objects still gives a page, not a crash."""
+        (self.out / "manifest.json").write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
+        (self.out / "image_manifest.json").write_text(json.dumps({
+            "summary": {"pod": "x", "ratecard": {"effective_from": "2026-04-01", "status": ["ok"]}, "model": None},
+            "prompts": None, "files": {"a": 1}}), encoding="utf-8")
+        (self.out / "telemetry.jsonl").write_text(json.dumps({"tool": "search_policy", "status": "found"}) + "\n",
+                                                   encoding="utf-8")
+        page = self.build()
+        self.assertIn("1 log lines.", page)  # no time stamps: no crash
+        self.assertIn("effective from —.", page)
+        self.assertEqual(run_log.leaks(page), [])
+
+    def test_every_explained_code_is_a_known_label(self):
+        for code in run_log.EXPLAIN:
+            self.assertTrue(code in run_log.KNOWN_FLAGS or run_log._code(code) == code, code)
+
     def test_missing_logs_say_not_built_yet(self):
         page = self.build()
         self.assertIn("not built yet", page)
