@@ -28,6 +28,8 @@ PLACEHOLDER_RE = re.compile(r"\[(?:NAME|ADDRESS|EMAIL|PHONE|NRIC|UNIT|POSTAL|BLO
 
 
 def _features(text: str) -> List[str]:
+    """Features of a text for the local embedder: words, word pairs and 3-5 letter pieces of each word (the pieces let
+    typos still match). [NAME]/[ADDRESS] placeholders are dropped."""
     words = WORD_RE.findall(PLACEHOLDER_RE.sub(" ", text or "").lower())
     feats = [f"w:{w}" for w in words]
     feats += [f"b:{a}_{b}" for a, b in zip(words, words[1:])]
@@ -39,10 +41,12 @@ def _features(text: str) -> List[str]:
 
 
 def _bucket(feature: str) -> int:
+    """Hash a feature into one of DIM vector slots. Stable across runs and machines."""
     return int.from_bytes(hashlib.blake2b(feature.encode("utf-8"), digest_size=4).digest(), "little") % DIM
 
 
 def _counts(texts: List[str]) -> np.ndarray:
+    """Feature counts per text, damped with log(1 + count) so repeated words do not dominate."""
     m = np.zeros((len(texts), DIM), dtype="float32")
     for i, text in enumerate(texts):
         for f in _features(text):
@@ -52,18 +56,22 @@ def _counts(texts: List[str]) -> np.ndarray:
 
 
 class LocalEmbedder:
+    """Free, offline embedder (TF-IDF over hashed features). Fitted on the indexed texts and saved next to the index."""
     model = MODEL_NAME
 
     def __init__(self, idf: np.ndarray):
+        """Keep the IDF weights, one per vector slot."""
         self.idf = idf.astype("float32")
 
     @classmethod
     def fit(cls, corpus: List[str]) -> "LocalEmbedder":
+        """Learn IDF weights from the corpus: features found in fewer texts get more weight."""
         df = (_counts(corpus) > 0).sum(axis=0)
         n = max(1, len(corpus))
         return cls(np.log((1 + n) / (1 + df)) + 1.0)
 
     def __call__(self, texts: List[str]) -> Tuple[List[List[float]], Dict[str, int]]:
+        """Embed texts as unit-length vectors. Same return shape as the API embedder, with zero token usage."""
         m = _counts(texts) * self.idf
         norms = np.linalg.norm(m, axis=1, keepdims=True)
         norms[norms == 0] = 1.0

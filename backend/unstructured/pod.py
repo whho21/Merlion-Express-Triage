@@ -47,6 +47,7 @@ LEFT_OUTSIDE_RE = re.compile(r"\bleft\b.*\b(outside|door|gate|riser)\b", re.I)
 
 
 def _field(value: Any, confidence: str, **extra: Any) -> Dict[str, Any]:
+    """One extracted POD field: its value, the model's confidence and any extra details."""
     return {"value": value, "confidence": confidence, **extra}
 
 
@@ -62,6 +63,8 @@ def _parse_with_lookalikes(raw: Optional[str], pattern: "re.Pattern[str]") -> Tu
 
 
 def receiver_kind(text: Optional[str]) -> Tuple[str, Optional[str]]:
+    """Classify the 'received by' text as 'blank', 'role' (a word such as 'neighbour' or 'reception', returned too) or
+    'name'."""
     if not text or not text.strip() or text.strip() in {"-", "—", "N/A"}:
         return "blank", None
     lowered = text.lower()
@@ -72,6 +75,7 @@ def receiver_kind(text: Optional[str]) -> Tuple[str, Optional[str]]:
 
 
 def _template(footer: Optional[str]) -> str:
+    """Which POD card layout this is, judged from the footer: 'hotline_footer', 'thankyou_footer' or 'unknown'."""
     footer = (footer or "").lower()
     if "hotline" in footer:
         return "hotline_footer"
@@ -173,6 +177,9 @@ def validate(record: Dict[str, Any], ref: Optional[Reference]) -> Dict[str, Any]
 def build_record(answer: Optional[Dict[str, Any]], *, source_id: str, image_ref: str, image_sha256: str,
                  file_system: str, file_order_id: int, ref: Optional[Reference], extraction: Dict[str, Any]
                  ) -> Dict[str, Any]:
+    """Build one POD record from the model's answer: normalise the fields, check them against SQL, add flags (SQL
+    mismatch, COD conflict) and set status ok / partial / failed. A failed model call still gives a record, so the
+    failure is visible."""
     record: Dict[str, Any] = {"source_id": source_id, "type": "image", "image_ref": image_ref,
                               "image_sha256": image_sha256, "source_system": file_system, "order_id": file_order_id,
                               "fields": {}, "template": None, "flags": [], "validation": None,

@@ -48,6 +48,7 @@ BAND_RE = re.compile(r"^\s*(?:<=|≤|up to)\s*(\d+(?:\.\d+)?)\s*kg\s*$|^\s*(\d+(
 
 
 def _effective_from(text: Optional[str]) -> Optional[str]:
+    """The card's 'effective from' date as YYYY-MM-DD, or None if it cannot be read or is not a real date."""
     m = EFFECTIVE_RE.search(text or "")
     if not m or m.group(2).lower() not in MONTHS:
         return None
@@ -58,6 +59,8 @@ def _effective_from(text: Optional[str]) -> Optional[str]:
 
 
 def _band(label: str) -> Optional[Dict[str, Any]]:
+    """A weight band label to its limits, e.g. '<= 3 kg' -> 0 to 3 and '3-10 kg' -> 3 to 10. None if it is not a band.
+    """
     m = BAND_RE.match(label or "")
     if not m:
         return None
@@ -67,11 +70,14 @@ def _band(label: str) -> Optional[Dict[str, Any]]:
 
 
 def _price(cell: Optional[str]) -> Optional[Dict[str, Any]]:
+    """A price cell to {amount, is_surcharge}; a leading '+' marks a surcharge. None if no price is found."""
     m = PRICE_RE.match(cell or "")
     return {"amount": float(m.group(2)), "is_surcharge": bool(m.group(1))} if m else None
 
 
 def _notes(lines: List[str]) -> Dict[str, Any]:
+    """Pull the footnote rules from the card: COD handling, re-attempt fee, GST, corporate rebate and the public-holiday
+    rule. The raw lines are kept too."""
     text = " ".join(lines)
     parsed: Dict[str, Any] = {"raw": lines}
     m = re.search(r"COD handling:?\s*([\d.]+)%.*?min\s*\$?([\d.]+)", text, re.I)
@@ -95,6 +101,8 @@ def _notes(lines: List[str]) -> Dict[str, Any]:
 
 def normalise(answer: Dict[str, Any], *, source_id: str, image_ref: str, image_sha256: str,
               extraction: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn the model's reading of the rate card into price rows per zone and weight band, surcharges and notes.
+    Anything unreadable is listed in issues, never guessed."""
     issues: List[Dict[str, str]] = []
     columns = answer.get("columns") or []
     bands = [b for b in (_band(c) for c in columns[1:]) if b]
@@ -142,6 +150,7 @@ def normalise(answer: Dict[str, Any], *, source_id: str, image_ref: str, image_s
 
 
 def _envelope(status: str, data: Any = None, sources: Optional[List[str]] = None, **extra: Any) -> Dict[str, Any]:
+    """The standard tool result shape: ok, status, data, sources, error."""
     return {"ok": True, "status": status, "data": data, "sources": sources or [], "error": None, **extra}
 
 

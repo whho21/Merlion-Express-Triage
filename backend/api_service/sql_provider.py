@@ -19,8 +19,8 @@ Honest limits (documented, not hidden):
 - The pasted complaint text carries no trusted send date, so a fresh lookup uses
   the current Asia/Singapore calendar date as `received_date`. Case-log dated
   flows must pass their own date instead of relying on the clock.
-- Candidates expose system_version/order_id/created/status only. Customer name,
-  phone, address and postal values stay in MySQL until masking is agreed.
+- The provider returns customer and valid postal values to the server; phone
+  and address values stay in MySQL. Public candidates omit these values.
 - Contact/case-log cross references (TOOL-05 contact_context) are not used as
   automatic matches; that evidence stays out until B reviews it.
 
@@ -44,6 +44,7 @@ from .service import order_references
 
 REPORT_ZONE = ZoneInfo('Asia/Singapore')
 MAX_CANDIDATES = 50  # validate_source rejects more than 50; fail honestly instead.
+ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code'
 
 
 class SqlProviderError(RuntimeError):
@@ -116,8 +117,7 @@ class MySqlProvider:
             with self._cursor() as cursor:
                 self._fingerprint(cursor)
                 cursor.execute(
-                    'SELECT system_version, order_id, order_date, promised_date, status'
-                    ' FROM orders LIMIT 1')
+                    f'SELECT {ORDER_COLUMNS} FROM orders LIMIT 1')
                 if cursor.fetchone() is None:
                     raise SqlProviderError('orders table has no seeded rows')
         except Exception as exc:
@@ -335,13 +335,11 @@ class MySqlProvider:
     def _query(self, cursor, number, versions):
         if versions == ['v1', 'v2']:
             cursor.execute(
-                'SELECT system_version, order_id, order_date, promised_date, status'
-                ' FROM orders WHERE order_id = %s ORDER BY system_version', (number,))
+                f'SELECT {ORDER_COLUMNS} FROM orders WHERE order_id = %s ORDER BY system_version', (number,))
         else:
             placeholders = ', '.join(['%s'] * len(versions))
             cursor.execute(
-                'SELECT system_version, order_id, order_date, promised_date, status'
-                f' FROM orders WHERE order_id = %s AND system_version IN ({placeholders})'
+                f'SELECT {ORDER_COLUMNS} FROM orders WHERE order_id = %s AND system_version IN ({placeholders})'
                 ' ORDER BY system_version', (number, *versions))
         rows = cursor.fetchall()
         seen = set()
@@ -355,13 +353,16 @@ class MySqlProvider:
         return rows
 
     def _candidate(self, row):
-        system_version, order_id, order_date, promised_date, status = row
+        system_version, order_id, order_date, promised_date, status, customer_name, postal_code = row
         identity = {'system_version': system_version, 'order_id': int(order_id)}
+        # Keep SQL values for verified order display; candidate cards omit them.
         return {
             **identity,
             'created': order_date.isoformat() if hasattr(order_date, 'isoformat') else str(order_date),
             'promised_date': (promised_date.isoformat() if hasattr(promised_date, 'isoformat') else str(promised_date)) if promised_date is not None else None,
             'status': status,
+            'customer': customer_name if isinstance(customer_name, str) and customer_name.strip() else None,
+            'postal_code': postal_code if isinstance(postal_code, str) and len(postal_code) == 6 and postal_code.isascii() and postal_code.isdigit() else None,
             'citation': {
                 'type': 'sql',
                 'source_id': 'sql:orders',

@@ -84,7 +84,7 @@ def provider_with(results, today=date(2026, 11, 17)):
     return MySqlProvider(connection_factory=lambda: connection, today=lambda: today), cursor
 
 
-ORDER_ROW = ('v1', 20095, date(2026, 1, 10), date(2026, 1, 12), 'DELIVERED')
+ORDER_ROW = ('v1', 20095, date(2026, 1, 10), date(2026, 1, 12), 'DELIVERED', 'Synthetic Person', '012345')
 
 
 class ReadinessTests(unittest.TestCase):
@@ -93,6 +93,8 @@ class ReadinessTests(unittest.TestCase):
         provider.check_ready()
         self.assertEqual(len(cursor.executed), 2)
         self.assertTrue(all(sql.startswith('SELECT ') for sql, _ in cursor.executed))
+        self.assertIn('customer_name', cursor.executed[1][0])
+        self.assertIn('postal_code', cursor.executed[1][0])
 
     def test_empty_or_invalid_orders_are_unavailable(self):
         for results in [[(0, '0'), None], [None]]:
@@ -124,18 +126,19 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(candidate['citation']['record_key'], {'system_version': 'v1', 'order_id': 20095})
         self.assertEqual(candidate['citation']['type'], 'sql')
         self.assertEqual(candidate['citation']['ref'], 'merlion_express.orders')
-        # No personal columns are selected or exposed.
+        # Only the two SQL values needed for the verified order leave the provider.
         sql = ' '.join(cursor.executed[1][0].split()).lower()
-        self.assertNotIn('customer', sql)
+        self.assertEqual(candidate['customer'], 'Synthetic Person')
+        self.assertEqual(candidate['postal_code'], '012345')
         self.assertNotIn('phone', sql)
         self.assertNotIn('address', sql)
-        self.assertNotIn('postal', sql)
 
     def test_explicit_hint_restricts_system_version(self):
         provider, cursor = provider_with([(250, '12345'), []])
         provider.resolve('Order V1-20095 arrived late')
         sql, params = cursor.executed[1]
         self.assertIn('system_version IN', sql)
+        self.assertIn('customer_name, postal_code', sql)
         self.assertEqual(params, (20095, 'v1'))
         # Placeholder count must match the parameter count for the real driver.
         self.assertEqual(sql.count('%s'), len(params))
@@ -151,11 +154,12 @@ class ResolveTests(unittest.TestCase):
         provider.resolve('order 20095')
         sql, params = cursor.executed[1]
         self.assertNotIn('system_version IN', sql)
+        self.assertIn('customer_name, postal_code', sql)
         self.assertEqual(params, (20095,))
 
     def test_duplicate_identity_is_a_data_defect(self):
         provider, _ = provider_with([(250, '12345'),
-                                     [ORDER_ROW, (ORDER_ROW[0], 20095, ORDER_ROW[2], None, 'OPEN')]])
+                                     [ORDER_ROW, (ORDER_ROW[0], 20095, ORDER_ROW[2], None, 'OPEN', None, None)]])
         with self.assertRaises(SqlProviderError):
             provider.resolve('order 20095')
 
@@ -167,7 +171,7 @@ class ResolveTests(unittest.TestCase):
             p.resolve('order 20095')
 
     def test_candidate_limit_is_enforced(self):
-        rows = [(f'v{1 + i % 2}', i, date(2026, 1, 1), None, 'OPEN') for i in range(51)]
+        rows = [(f'v{1 + i % 2}', i, date(2026, 1, 1), None, 'OPEN', None, None) for i in range(51)]
         provider, _ = provider_with([(250, '12345'), rows])
         with self.assertRaises(SqlProviderError):
             provider.resolve('order 20095')
@@ -185,8 +189,17 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(candidates[0].citations, [1])
         self.assertEqual(candidates[0].promised_date, '2026-01-12')
 
+    def test_invalid_or_missing_personal_values_are_withheld(self):
+        for name, postal in [(None, None), (' ', '12345'), ('Person', '１２３４５６')]:
+            with self.subTest(name=name, postal=postal):
+                row = (*ORDER_ROW[:5], name, postal)
+                provider, _ = provider_with([(1, '123'), [row]])
+                candidate = provider.resolve('order V1-20095')['candidates'][0]
+                self.assertIsNone(candidate['postal_code'])
+                self.assertEqual(candidate['customer'], name if name and name.strip() else None)
+
     def test_null_promised_date(self):
-        provider, _ = provider_with([(1, '123'), [('v1', 20095, date(2026, 1, 10), None, 'OPEN')]])
+        provider, _ = provider_with([(1, '123'), [('v1', 20095, date(2026, 1, 10), None, 'OPEN', None, None)]])
         self.assertIsNone(provider.resolve('order V1-20095')['candidates'][0]['promised_date'])
 
 

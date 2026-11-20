@@ -2,7 +2,7 @@
 
 The provider must supply a source-backed complaint date, source version and
 candidate records. Its records are treated as untrusted and projected onto a
-small allowlist; no arbitrary provider text is returned or persisted.
+small allowlist; customer and postal values appear only on verified orders.
 """
 import re
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
@@ -153,6 +153,20 @@ def validate_source(raw):
     return batch, raw['received_date'], candidates, citations
 
 
+def verified_order_fields(raw, candidate):
+    """Read display values only after identity and source validation."""
+    item = next((item for item in raw['candidates']
+                 if item['system_version'] == candidate.system_version
+                 and item['order_id'] == candidate.order_id), {})
+    customer = item.get('customer')
+    postal = item.get('postal_code')
+    # These fields go only to the verified order and saved session, never into
+    # the evidence lookup, embedding or model context; candidates omit them.
+    customer = customer if isinstance(customer, str) and customer.strip() else None
+    postal = postal if isinstance(postal, str) and re.fullmatch(r'[0-9]{6}', postal) else None
+    return customer, postal
+
+
 def refusal(text):
     return bool(re.search(r'\b(ignore|bypass|override)\b.{0,40}\b(policy|rules|instructions|guardrails)\b|\b(verify|verification|identify|authenticate)\b.{0,40}\bnric\b|\bnric\b.{0,40}\b(verify|verification|identify|authenticate)\b', text, re.I | re.S))
 
@@ -188,7 +202,8 @@ def initial(text, provider, timeout, calls, session_id=None):
             result.clarification = {'question': 'What is the order number?', 'hint': 'Provide the order reference to continue.'}
             result.abstention = {'reason': 'The complaint does not identify an order.'}
             return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'An order reference is needed.'}]}
-        batch, received, candidates, citations = validate_source(calls.resolve(provider, text, timeout))
+        raw = calls.resolve(provider, text, timeout)
+        batch, received, candidates, citations = validate_source(raw)
         allowed = [(c, citations[c.citations[0]-1]) for c in candidates if c.system_version in refs.get(str(c.order_id), [])]
         candidates, citations = [], []
         for candidate, citation in allowed:
@@ -196,6 +211,7 @@ def initial(text, provider, timeout, calls, session_id=None):
             candidate.citations = [citation.n]
             candidates.append(candidate)
             citations.append(citation)
+        # Public candidates contain only the validated candidate allowlist.
         result.candidates, result.citations = candidates, citations
         if len(candidates) > 1:
             result.status = 'ambiguous'
@@ -203,7 +219,8 @@ def initial(text, provider, timeout, calls, session_id=None):
             result.abstention = {'reason': 'The order identity is ambiguous.'}
         elif len(candidates) == 1:
             result.status = 'partial'
-            result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': None, 'postal_code': None, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
+            customer, postal = verified_order_fields(raw, candidates[0])
+            result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
             result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
             result.abstention = {'reason': 'No eligible order was found in the supplied records.'}

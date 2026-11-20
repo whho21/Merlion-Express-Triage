@@ -61,6 +61,43 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(recovered['recovered'])
         self.assertNotEqual(recovered['request_id'], selected['request_id'])
         self.assertNotIn('Jane', Path(self.path).read_bytes().decode('latin1'))
+<<<<<<< HEAD
+=======
+    def test_details_only_on_verified_order_and_recovery(self):
+        class WithDetails(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                for item in raw['candidates']:
+                    item.update(customer='Synthetic Person', postal_code='012345')
+                return raw
+        client = TestClient(create_app(WithDetails(), self.path))
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        self.assertIsNone(ambiguous['order'])
+        self.assertNotIn('Synthetic Person', str(ambiguous))
+        self.assertNotIn('012345', str(ambiguous))
+        selected = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(selected['order']['customer'], 'Synthetic Person')
+        self.assertEqual(selected['order']['postal_code'], '012345')
+        recovered = client.get(f"/api/sessions/{ambiguous['session_id']}").json()
+        self.assertEqual(recovered['order']['customer'], 'Synthetic Person')
+        self.assertEqual(recovered['order']['postal_code'], '012345')
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        self.assertEqual(direct['order']['customer'], 'Synthetic Person')
+        self.assertEqual(direct['order']['postal_code'], '012345')
+        client.close()
+
+    def test_invalid_details_are_withheld(self):
+        class Invalid(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                raw['candidates'][0].update(customer=123, postal_code='１２３４５６')
+                return raw
+        client = TestClient(create_app(Invalid(), self.path))
+        order = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()['order']
+        self.assertIsNone(order['customer'])
+        self.assertIsNone(order['postal_code'])
+        client.close()
+>>>>>>> instructor/main
 
     def test_validation_refusal_and_unavailable(self):
         self.assertEqual(self.post('  ').status_code, 422)

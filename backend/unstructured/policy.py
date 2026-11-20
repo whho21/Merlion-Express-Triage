@@ -45,10 +45,12 @@ CATEGORY_TO_GUIDE = {
 
 
 def _has_hint(text: str) -> bool:
+    """True if the text contains a word that marks a guide or policy ('guide', 'policy', 'resolution')."""
     return any(hint in text.lower() for hint in NAME_HINTS)
 
 
 def _guide_tabs(path: Path) -> List[str]:
+    """Names of the workbook tabs that look like a resolution guide. [] if the file cannot be read."""
     try:
         return [name for name in read_workbook(path) if _has_hint(name)]
     except XlsxError:
@@ -56,6 +58,7 @@ def _guide_tabs(path: Path) -> List[str]:
 
 
 def find_policy_files(data_dir: Path) -> List[Path]:
+    """Find guide or policy files under tabular/ and docs/: by file name, or an .xlsx with a guide tab."""
     found = []
     for sub in SEARCH_DIRS:
         root = data_dir / sub
@@ -76,12 +79,15 @@ def _chunk(source_id: str, ref: str, locator: str, text: str, heading: str = "",
 
 
 def _chunk_markdown(text: str, source_id: str, ref: str) -> List[Dict[str, Any]]:
+    """Split Markdown or plain text into chunks: one per heading section, or one per paragraph when there are no
+    headings. Each chunk cites its line range."""
     lines = text.split("\n")
     has_headings = any(HEADING_RE.match(line) for line in lines)
     chunks: List[Dict[str, Any]] = []
     heading, start, buf = "", 1, []
 
     def flush(end: int) -> None:
+        """Close the current section as a chunk (skipped if it has no text)."""
         body = "\n".join(buf).strip()
         if body:
             where = f"section:{heading}" if heading else "section:(preamble)"
@@ -101,6 +107,7 @@ def _chunk_markdown(text: str, source_id: str, ref: str) -> List[Dict[str, Any]]
 
 
 def _chunk_csv(text: str, source_id: str, ref: str) -> List[Dict[str, Any]]:
+    """One chunk per CSV row, as 'column: value' pairs, cited by row number."""
     reader = csv.DictReader(io.StringIO(text))
     chunks = []
     for n, row in enumerate(reader, start=1):
@@ -111,6 +118,7 @@ def _chunk_csv(text: str, source_id: str, ref: str) -> List[Dict[str, Any]]:
 
 
 def _categories_for(complaint_type: str) -> List[str]:
+    """The email categories whose guide row starts with this complaint type (see CATEGORY_TO_GUIDE)."""
     lowered = complaint_type.lower()
     return [cat for cat, start in CATEGORY_TO_GUIDE.items() if lowered.startswith(start)]
 
@@ -159,6 +167,8 @@ def _chunk_guide_sheet(tab: str, rows: List[Tuple[int, List[str]]], source_id: s
 
 
 def parse_policy_file(path: Path, data_dir: Path) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Parse one guide file (.xlsx guide tabs, .md, .txt or .csv) into chunks plus a manifest entry. Problems are
+    recorded in the entry, never raised."""
     raw = path.read_bytes()
     ref = source_ref(path, data_dir)
     source_id = f"policy:{path.stem}"
@@ -168,6 +178,7 @@ def parse_policy_file(path: Path, data_dir: Path) -> Tuple[List[Dict[str, Any]],
     suffix = path.suffix.lower()
 
     def fail(code: str, message: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        """Mark the file as failed with this code and message, and return no chunks."""
         entry["status"] = "failed"
         entry["issues"].append({"code": code, "message": message})
         return [], entry
@@ -202,6 +213,7 @@ def parse_policy_file(path: Path, data_dir: Path) -> Tuple[List[Dict[str, Any]],
 
 
 def missing_entry() -> Dict[str, Any]:
+    """The manifest entry used when no Resolution Guide is found, so search says so instead of guessing."""
     return {"source_id": "policy:resolution_guide", "kind": "policy", "ref": None, "sha256": None,
             "bytes": 0, "parser_version": PARSER_VERSION, "status": "failed",
             "issues": [{"code": "SOURCE_MISSING",
@@ -210,6 +222,7 @@ def missing_entry() -> Dict[str, Any]:
 
 
 def ingest_policy(data_dir: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Parse every guide file found. Returns all chunks and one manifest entry per file, or the 'missing' entry."""
     files = find_policy_files(data_dir)
     if not files:
         return [], [missing_entry()]
