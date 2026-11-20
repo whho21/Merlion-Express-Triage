@@ -141,6 +141,7 @@ def validate_source(raw):
                 system_version=version,
                 order_id=number,
                 created=item['created'],
+                promised_date=promised_date,
                 status=status,
                 evidence_for='Eligible source record predates the complaint.',
                 citations=[n],

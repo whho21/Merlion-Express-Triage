@@ -1,7 +1,7 @@
 """Unit tests for the TOOL-05 MySQL provider (fake connection, no live DB)."""
 import unittest
 import os
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 
 from backend.api_service.sql_provider import MySqlProvider, SqlProviderError, _config, readiness_issue
