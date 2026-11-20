@@ -13,7 +13,7 @@ import time
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
-from backend.unstructured.emails import ORDER_RE, BLOCK_BEFORE_RE
+from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
 from uuid import uuid4
 
 from .models import Candidate, Citation, ComplaintResult
@@ -295,6 +295,15 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         result.guardrail = {'code': 'POLICY_OVERRIDE_ATTEMPT', 'pii_masked': []}
         result.abstention = {'reason': 'This request cannot override the applicable rules.'}
     else:
+        if classify('', text) == 'compliment':
+            # A compliment needs no order lookup (issue #47); no complaint is logged.
+            result.status = 'not_found'
+            drivers = list(dict.fromkeys(m.group(0) for m in DRIVER_RE.finditer(text)))
+            thanks = (f"Pass the thanks to {'drivers ' if len(drivers) > 1 else 'driver '}"
+                      f"{', '.join(drivers)}." if drivers else 'Pass the thanks to the driver.')
+            result.abstention = {'reason': f'This is a compliment, not a complaint. No action needed. {thanks}'}
+            result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.']
+            return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': effective_date, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Compliment acknowledged; no action needed.'}]}
         refs = order_references(text)
         if not refs:
             result.status = 'ambiguous'
