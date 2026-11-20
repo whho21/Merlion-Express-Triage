@@ -4,7 +4,77 @@ import unittest
 from fastapi.testclient import TestClient
 
 from backend.api_service.app import create_app
+from backend.api_service.weekly import MySqlWeeklySource, WeeklyUnavailable
 from evals.weekly_fixture import FixtureWeeklySource
+
+
+class FakeWeeklyCursor:
+    def __init__(self, results):
+        self.results = list(results)
+        self.executed = []
+
+    def execute(self, query, params=()):
+        self.executed.append((query, params))
+        self.current = self.results.pop(0)
+
+    def fetchall(self):
+        return self.current
+
+    def close(self):
+        pass
+
+
+class FakeWeeklyConnection:
+    def __init__(self, cursor):
+        self.cursor_instance = cursor
+
+    def cursor(self, dictionary=False):
+        return self.cursor_instance
+
+    def close(self):
+        pass
+
+
+class MySqlWeeklySourceTests(unittest.TestCase):
+    def test_weeks_reads_view_dates(self):
+        import datetime
+
+        cursor = FakeWeeklyCursor([
+            [
+                {'week_start': datetime.date(2026, 2, 9)},
+                {'week_start': datetime.date(2026, 2, 16)},
+            ]
+        ])
+        source = MySqlWeeklySource(
+            connection_factory=lambda: FakeWeeklyConnection(cursor)
+        )
+        self.assertEqual(source.weeks(), ['2026-02-09', '2026-02-16'])
+
+    def test_result_reconciles_zone_and_driver_totals(self):
+        cursor = FakeWeeklyCursor([
+            [{'reporting_zone': 'Central', 'complaints': 3},
+             {'reporting_zone': 'Unknown', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'complaints': 4},
+             {'driver_code': 'Unknown', 'complaints': 1}],
+        ])
+        source = MySqlWeeklySource(
+            connection_factory=lambda: FakeWeeklyConnection(cursor)
+        )
+        result = source.result('2026-02-16')
+        self.assertEqual(result['totals']['complaints'], 5)
+        self.assertEqual(result['by_zone'][0]['zone'], 'Central')
+        self.assertEqual(result['by_driver'][0]['driver_code'], 'DRV001')
+
+    def test_mismatched_zone_and_driver_totals_raise(self):
+        cursor = FakeWeeklyCursor([
+            [{'reporting_zone': 'Central', 'complaints': 3}],
+            [{'driver_code': 'DRV001', 'complaints': 2}],
+        ])
+        source = MySqlWeeklySource(
+            connection_factory=lambda: FakeWeeklyConnection(cursor)
+        )
+        with self.assertRaises(WeeklyUnavailable):
+            source.result('2026-02-16')
 
 
 class UnavailableSourceTests(unittest.TestCase):
