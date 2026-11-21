@@ -114,6 +114,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 return
             # Accept only the provider's known SQL lineage for this identity;
             # the driver citation must correspond to the delivery's driver id.
+            # [integrity] every accepted source must carry the expected ref/locator/
+            # record_key: provider output is untrusted until it matches this allowlist.
             expected = {
                 'sql:orders': ('merlion_express.orders', 'system_version/order_id', identity),
                 'sql:deliveries': ('merlion_express.deliveries', 'system_version/order_id/latest', identity),
@@ -129,8 +131,13 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                     valid[source['source_id']] = source
             zone = evidence.get('zone')
             driver = evidence.get('driver_code')
+            # [rule] client Q03/Q26: only the five reviewed ops zones publish, and the
+            # zone fact cites the orders row it was resolved from (client Q26: agent
+            # zones get a 'from case log' marker upstream; SQL zones cite SQL here).
             if isinstance(zone, str) and zone in {'Central', 'East', 'North', 'North-East', 'West'} and 'sql:orders' in valid:
                 order['zone'] = zone
+            # [integrity] the driver code publishes only when it matches the delivery's
+            # stable driver_id lineage (never a name match).
             if (isinstance(driver, str) and re.fullmatch(r'DRV[0-9]+', driver)
                     and type(evidence.get('driver_id')) is int and evidence['driver_id'] > 0
                     and {'sql:deliveries', 'sql:drivers'} <= valid.keys()):
@@ -141,6 +148,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             if order['driver_code']:
                 needed.update(('sql:deliveries', 'sql:drivers'))
             citations = state['result']['citations']
+            # [cite] only the sources a published fact needs join the numbered list,
+            # so every Order-card fact keeps a working citation.
             for source_id in ('sql:orders', 'sql:deliveries', 'sql:drivers'):
                 if source_id not in needed:
                     continue
@@ -152,7 +161,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 if existing['n'] not in order['citations']:
                     order['citations'].append(existing['n'])
         except DependencyError:
-            # An unavailable optional lookup leaves the verified order usable.
+            # [honest] an unavailable optional lookup leaves the verified order usable.
             state['result']['limitations'].append('Order zone and driver could not be checked.')
 
     def add_delivery(state, identity):
@@ -178,6 +187,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         except DependencyError:
             data = None
         if isinstance(data, dict) and data.get('status') == 'not_found':
+            # [honest] no delivery record is its own evidence card state, not a failure.
             card.update(status='not_found', summary='No delivery record was found for this order.')
         elif isinstance(data, dict) and data.get('status') == 'found':
             sources, delivery = data.get('citations'), data.get('delivery')
@@ -191,6 +201,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                     existing = dict(source, n=len(citations) + 1)
                     citations.append(existing)
                 facts = []
+                # [tz] the delivery timestamp is published with its caveat: SGT wall
+                # time, unverified against the GPS clock (client Q05).
                 value = delivery.get('delivered_time')
                 if isinstance(value, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}', value):
                     try:
@@ -200,6 +212,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                     else:
                         facts.append(('Recorded delivery time (timezone unverified)', value))
                         delivered_time = value
+                # [rule] client Q04: one record per order, latest attempt only; the
+                # outcome vocabulary is the export's own.
                 value = delivery.get('outcome')
                 if isinstance(value, str) and value.upper() in {'DELIVERED', 'FAILED', 'ATTEMPTED', 'FAILED_ATTEMPT', 'RETURNED'}:
                     facts.append(('Recorded outcome', value.upper()))
@@ -207,6 +221,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 if type(value) is bool:
                     facts.append(('Recorded late', 'Yes' if value else 'No'))
                 card.update(status='found', summary='Latest recorded delivery event; the export does not establish a complete attempt history.', facts=facts, citations=[existing['n']])
+                # [integrity] the delivery card's driver publishes only when the code
+                # matches the verified order's driver (stable id lineage, never names).
                 driver = data.get('driver')
                 if isinstance(driver, dict):
                     driver_id, code = driver.get('driver_id'), driver.get('driver_code')
@@ -220,6 +236,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
         class GpsCall:
             def resolve(self, _):
+                # [rule] client Q05: GPS is checked only for the verified order's
+                # driver and delivery time; the lookup itself reports the no-driver
+                # branch honestly (gps.py).
                 return gps.lookup(driver_code, delivered_time)
         try:
             outcome = calls.resolve(GpsCall(), '', timeout, tool='gps')
@@ -453,6 +472,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
 
         def claim_cite(locator):
+            # [cite] the customer's claim itself becomes a citation, so conflicts
+            # show both sides with checkable sources (issue #46).
             return {'n': len(result['citations']) + 1, 'source_id': 'complaint:email',
                     'type': 'document', 'ref': 'complaint email (this request)',
                     'locator': locator or 'body', 'record_key': None, 'label': "Customer's claim"}
@@ -490,6 +511,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
     def assess_corporate(state):
         """Verified 3+ complaints per month on a business account → Head of CX."""
+        # [rule] client Q16: corporate accounts are only known when the customer
+        # quotes a MERL-C-* number; complaints counted by calendar month.
         if state.get('category') == 'compliment':
             return
         result = state['result']
@@ -509,9 +532,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         try:
             history = calls.resolve(HistoryCall(), '', timeout, tool='corporate_history')
         except DependencyError:
+            # [honest] an unavailable history check never infers an escalation.
             result['limitations'].append('Corporate complaint history could not be checked; no escalation was inferred.')
             return
         if not valid_history(history):
+            # [integrity] a malformed history payload is treated as unavailable, not zero.
             return
         count = history['count']
         citation_n, rule_n = None, None
@@ -523,6 +548,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             rule_n = add_client_citation(result, 'Q16')
         card = {'key': 'corporate', 'title': 'Corporate account',
                 'status': 'found' if count else 'not_found',
+                # [honest] a "third time this month" claim without logged history is
+                # unverified, shown as such rather than accepted or rejected.
                 'summary': (f'{count} logged complaint(s) for {account} in {month}.' if count else
                             f'No logged complaints for {account} in {month}; a "third time this month" claim stays unverified.'),
                 'facts': [('Account', account), ('Month', month), ('Logged complaints', str(count))],
@@ -587,6 +614,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         state = load(session_id)
         if state is None:
             return error(404, 'SESSION_NOT_FOUND', 'Session not found.')
+        # [integrity] pre-migration sessions predate the email-date cutoff and cannot
+        # be safely re-verified; they restart, never silently recover.
         if state.get('date_cutoff_version') != 1:
             return error(409, 'SESSION_RESTART_REQUIRED', 'This older session cannot be safely verified. Start a new complaint.')
         result = dict(state['result'], request_id=new_id('req'), recovered=True, messages=state['messages'])
@@ -607,10 +636,13 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         cited = any(isinstance(citation, dict) and citation.get('type') == 'image' and citation.get('ref') == image_ref
                     for citation in (state['result'].get('citations') or []))
         logical = PurePosixPath(image_ref)
+        # [guard] path traversal, absolute paths, backslashes and non-image suffixes
+        # all fold into the same 404: no signal about what exists on disk.
         if (not cited or '\\' in image_ref or logical.is_absolute() or not logical.parts
                 or logical.parts[0] != 'data' or '..' in logical.parts
                 or logical.suffix.lower() not in IMAGE_MIME):
             return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        # [integrity] resolve symlinks before the containment check; [bound] 25 MB cap.
         path = (image_root / logical).resolve()
         if not path.is_relative_to((image_root / 'data').resolve()) or not path.is_file() \
                 or path.stat().st_size > 25_000_000:
