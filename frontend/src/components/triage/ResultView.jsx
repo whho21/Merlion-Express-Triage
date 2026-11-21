@@ -122,7 +122,7 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
           )}
           <div className={`card ${styles.sideCard}`}>
             <h3 className={styles.h3}>Sources</h3>
-            <CitationList citations={result.citations} />
+            <CitationList citations={result.citations} sessionId={result.session_id} />
           </div>
         </aside>
       </div>
