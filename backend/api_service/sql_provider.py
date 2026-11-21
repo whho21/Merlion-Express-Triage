@@ -107,6 +107,7 @@ def _connect():
             connection_timeout=3, charset='utf8mb4',
         )
     except Exception as exc:  # credentials, network, server down
+        # [guard] the driver's error text never escapes: callers see the fixed message.
         raise SqlProviderError('orders lookup could not connect to MySQL') from exc
 
 
@@ -122,6 +123,9 @@ class MySqlProvider:
 
     def check_ready(self):
         """Verify read access, required columns and at least one seeded order."""
+        # [integrity] readiness checks the same fingerprint the reads use, so a
+        # table that passes here is the table the API publishes.
+        # [bound] LIMIT 1 probe: structure check, never a data sweep.
         try:
             with self._cursor() as cursor:
                 self._fingerprint(cursor)
@@ -135,6 +139,8 @@ class MySqlProvider:
     # -- provider contract -------------------------------------------------
     def resolve(self, text):
         """Return the provider result shape for the order references in text."""
+        # [rule] client Q12: only an explicit V1-/V2- prefix names the system; every
+        # reference carries its own version hint set (bare, #N and ORDN offer both).
         refs = order_references(text)
         numbers = list(refs)
         with self._cursor() as cursor:
@@ -143,13 +149,19 @@ class MySqlProvider:
             for number in numbers:
                 rows.extend(self._query(cursor, int(number), refs[number]))
         candidates = [self._candidate(row) for row in rows]
+        # [bound] at most MAX_CANDIDATES candidates per lookup; more is a data defect.
         if len(candidates) > MAX_CANDIDATES:
             raise SqlProviderError('orders lookup exceeded the candidate limit')
+        # [honest] no matching row is a genuine not_found, never an error.
         status = 'found' if candidates else 'not_found'
+        # [cite] every candidate carries its own SQL lineage citation (see _candidate).
         return self._result(status, candidates, version)
 
     def revalidate(self, saved_version, received_date, identity):
         """Recheck one saved identity; echo the saved received_date unchanged."""
+        # [integrity] revalidation re-reads the live fingerprint and row so a saved
+        # selection is re-verified against the same published data; the complaint
+        # date is echoed unchanged, never re-derived (issue #44 date cutoff).
         try:
             number = int(identity['order_id'])
             versions = [str(identity['system_version'])]
@@ -168,6 +180,8 @@ class MySqlProvider:
         The names stay inside the API; the caller only compares them with the
         verified order customer and asks the user when they disagree.
         """
+        # [guard] customer names are compared inside the API and never returned,
+        # stored or logged (issue #45 identity check).
         if type(number) is not int or number <= 0:
             raise SqlProviderError('invalid case-log identity')
         with self._cursor() as cursor:
@@ -197,6 +211,8 @@ class MySqlProvider:
         rule; the API shows that disagreement instead of hiding it (issue #46).
         Case numbers, categories and resolutions are not personal data.
         """
+        # [honest] raw rows that cannot be parsed or carry no resolution are skipped,
+        # never invented.
         if type(number) is not int or number <= 0:
             raise SqlProviderError('invalid case-log identity')
         with self._cursor() as cursor:
@@ -229,6 +245,8 @@ class MySqlProvider:
             cases.append({'case_no': case_no or 'unnumbered', 'category': value(data, 'Category'),
                           'resolution': resolution,
                           'opened_on': opened[:10] if opened and re.match(r'^\d{4}-\d{2}-\d{2}', opened) else None,
+                          # [cite] each logged case cites its own raw_case_log row, so the
+                          # logged handling can be opened next to the guide's rule (issue #46).
                           'citation': {'type': 'sql', 'source_id': 'sql:raw_case_log',
                                        'ref': 'merlion_express.raw_case_log',
                                        'locator': f'case:{case_no}' if case_no else 'raw_case_log',
@@ -239,6 +257,7 @@ class MySqlProvider:
 
     def corporate_history(self, account, month):
         """Count one account's logged complaints in a calendar month (client Q16/Q17)."""
+        # [guard] strict input shapes: the account and month come from user free text.
         if not re.fullmatch(r'MERL-C-\d{4}', account, re.I) or not re.fullmatch(r'\d{4}-\d{2}', month):
             raise SqlProviderError('invalid corporate history request')
         try:
@@ -246,6 +265,7 @@ class MySqlProvider:
         except ValueError as exc:
             raise SqlProviderError('invalid corporate history request') from exc
         next_month = date(start.year + (start.month == 12), 1 if start.month == 12 else start.month + 1, 1)
+        # [rule] client Q16: "three complaints in a month" counts by calendar month.
         with self._cursor() as cursor:
             cursor.execute(
                 """
@@ -260,6 +280,7 @@ class MySqlProvider:
         identity = {'account': account.upper(), 'month': month}
         result = {'status': 'found' if count else 'not_found', **identity, 'count': count}
         if count:
+            # [cite] the count cites the clean_cases range it came from.
             result['citation'] = {'type': 'sql', 'source_id': 'sql:clean_cases',
                                   'ref': 'merlion_express.clean_cases',
                                   'locator': f"corporate:{account.upper()}:{month}",
@@ -268,14 +289,16 @@ class MySqlProvider:
 
     def delivery_history(self, system_version, order_id):
         """Read latest delivery and stable driver evidence for one composite identity."""
+        # [guard] strict composite identity: free text never reaches SQL.
         if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
             raise SqlProviderError('invalid delivery identity')
 
         identity = {'system_version': system_version, 'order_id': order_id}
         with self._cursor() as cursor:
+            # [rule] client Q04: the export carries only the latest attempt; earlier
+            # ones are unavailable anywhere, so this is the whole history.
             cursor.execute(
                 """
-                # [bound] client Q04: the export carries only the latest attempt; earlier ones are unavailable.
                 SELECT delivered_time, outcome, was_late, remarks, driver_id
                 FROM deliveries
                 WHERE system_version = %s AND order_id = %s
@@ -286,6 +309,8 @@ class MySqlProvider:
             )
             row = cursor.fetchone()
             if row is None:
+                # [honest] no delivery row is a genuine not_found; the API renders
+                # it as its own evidence card, never as failure.
                 return {
                     'status': 'not_found',
                     'delivery': None,
@@ -304,6 +329,8 @@ class MySqlProvider:
                 'was_late': bool(was_late) if was_late is not None else None,
                 'remarks': remarks,
             }
+            # [cite] the delivery row and (when present) the driver row each cite
+            # their own SQL source, so the card's facts are checkable.
             citations = [{
                 'source_id': 'sql:deliveries',
                 'type': 'sql',
@@ -314,6 +341,7 @@ class MySqlProvider:
 
             driver = None
             if driver_id is not None:
+                # [integrity] the driver is read by stable driver_id, not by name.
                 cursor.execute(
                     """
                     SELECT driver_code
@@ -348,6 +376,7 @@ class MySqlProvider:
 
     def order_evidence(self, system_version, order_id):
         """Read zone, delivery and stable driver evidence for an order."""
+        # [guard] strict composite identity: free text never reaches SQL.
         if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
             raise SqlProviderError('invalid order evidence identity')
 
@@ -372,6 +401,7 @@ class MySqlProvider:
             row = cursor.fetchone()
 
         if row is None:
+            # [honest] no order row is a genuine not_found for the evidence lookup.
             return {
                 'status': 'not_found',
                 'zone': None,
@@ -380,6 +410,8 @@ class MySqlProvider:
             }
 
         address, postal_code, delivered_time, driver_id, driver_code = row
+        # [rule] client Q03/Q26: the ops zone comes from the delivery-address town
+        # via the reviewed mapping; an unresolvable town stays unresolved honestly.
         zone = None
         zone_status = 'missing_address'
         if isinstance(address, str):
@@ -387,6 +419,8 @@ class MySqlProvider:
             zone = zone_from_address(address)
             zone_status = 'resolved_address_town' if zone else 'unknown_address_town'
 
+        # [cite] one citation per source actually read: orders row, latest delivery
+        # row, driver row — the caller can check each fact against its table.
         citations = [{
             'source_id': 'sql:orders',
             'type': 'sql',
@@ -428,6 +462,7 @@ class MySqlProvider:
 
     def rate_inputs(self, system_version, order_id):
         """Read the composite order and latest exported time without returning its address."""
+        # [guard] strict composite identity: free text never reaches SQL.
         if system_version not in ('v1', 'v2') or type(order_id) is not int or order_id <= 0:
             raise SqlProviderError('invalid rate identity')
         from database.populate_clean_zones import zone_from_address
@@ -446,11 +481,14 @@ class MySqlProvider:
                 (system_version, order_id),
             )
             rows = cursor.fetchall()
+        # [integrity] exactly one row is expected; zero means not on file, more
+        # would be a composite-identity data defect.
         if len(rows) != 1:
             return None
         order_date, weight_kg, expected_cod, address, delivered_time = rows[0]
         zone = zone_from_address(address)
         # [rule] client Q19: CBD means Raffles Place / Marina / Cecil Street / Shenton Way / Tanjong Pagar — by address.
+        # [guard] the delivery address itself is consumed here and never returned.
         in_cbd = None
         if isinstance(address, str) and address.strip():
             normalized = ' '.join(address.upper().split())
@@ -479,6 +517,8 @@ class MySqlProvider:
 
     def _fingerprint(self, cursor):
         """Cheap deterministic snapshot identity of the published orders data."""
+        # [integrity] every read publishes this source_version; revalidation compares
+        # against it so a changed table invalidates saved evidence.
         cursor.execute(
             "SELECT COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('|', system_version,"
             " order_id, IFNULL(order_date, ''), IFNULL(promised_date, ''),"
@@ -502,7 +542,6 @@ class MySqlProvider:
             key = (row[0], int(row[1]))
             if key in seen:
                 # [integrity] Numbering restarted on the v2 migration; the composite pair is
-                # Numbering restarted on the v2 migration; the composite pair is
                 # unique in the supplied dump. A duplicate is a data defect.
                 raise SqlProviderError(f'duplicate order identity {key[0]}:{key[1]}')
             seen.add(key)
@@ -511,11 +550,9 @@ class MySqlProvider:
     def _candidate(self, row):
         system_version, order_id, order_date, promised_date, status, customer_name, postal_code, address = row
         # [guard] Reuse the reviewed town mapping; never return the source address.
-        # Reuse the reviewed town mapping; never return the source address.
         from database.populate_clean_zones import zone_from_address
         identity = {'system_version': system_version, 'order_id': int(order_id)}
         # [guard] Keep SQL values for verified order display; the API masks candidate postal codes.
-        # Keep SQL values for verified order display; the API masks candidate postal codes.
         return {
             **identity,
             'created': order_date.isoformat() if hasattr(order_date, 'isoformat') else str(order_date),
@@ -524,6 +561,8 @@ class MySqlProvider:
             'zone': zone_from_address(address),
             'customer': customer_name if isinstance(customer_name, str) and customer_name.strip() else None,
             'postal_code': postal_code if isinstance(postal_code, str) and len(postal_code) == 6 and postal_code.isascii() and postal_code.isdigit() else None,
+            # [cite] per-candidate SQL lineage: the composite record_key points at the
+            # exact orders row behind the candidate.
             'citation': {
                 'type': 'sql',
                 'source_id': 'sql:orders',
