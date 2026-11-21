@@ -258,7 +258,8 @@ it. Exit codes: 0 healthy, 1 a count check failed, 2 could not connect.
 ## Verify using SQL
 
 ```bash
-mysql -h 127.0.0.1 -u root -p --table merlion_express <<'SQL'
+docker compose exec -T mysql mysql \
+  -uroot -pcapstone --table merlion_express <<'SQL'
 SELECT 'raw_case_log' AS table_name, COUNT(*) AS row_count FROM raw_case_log
 UNION ALL
 SELECT 'clean_cases', COUNT(*) FROM clean_cases
