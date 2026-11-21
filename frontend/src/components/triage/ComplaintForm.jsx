@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SAMPLE_EMAILS } from '../../fixtures/complaints.js';
-import { hasEmailDateHeader, todayLocal } from '../../utils/emailDate.js';
+import { formatLongDate, hasEmailDateHeader, todayLocal } from '../../utils/emailDate.js';
 import styles from './Triage.module.css';
 
 const MIN_LENGTH = 20;
@@ -106,6 +106,12 @@ export default function ComplaintForm({ value, emailDate, onEmailDateChange, onC
               aria-describedby="email-date-note"
               disabled={submitting}
             />
+            {/* Issue #60: repeat the chosen date in words so a wrong year is easy to spot. */}
+            {emailDate && (
+              <span className={styles.dateHelp} aria-live="polite">
+                Selected: {formatLongDate(emailDate)}
+              </span>
+            )}
           </label>
           <p id="email-date-note" className={styles.dateHelp}>
             The pasted email has no <code>Date:</code> line. Enter the date it was received so orders created after that date are not offered (issue #45).

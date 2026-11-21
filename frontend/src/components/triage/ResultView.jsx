@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { CitationList, CitationRefs } from './Citations.jsx';
 import StatusBanner from './StatusBanner.jsx';
 import GpsTimeline from '../charts/GpsTimeline.jsx';
+import { daysBefore } from '../../utils/emailDate.js';
 import styles from './Triage.module.css';
 
 const EVIDENCE_ICON = { found: '✓', partial: '!', not_found: '∅', failed: '✕', ambiguous: '?' };
 const EVIDENCE_TEXT = { found: 'Found', partial: 'Partial', not_found: 'Not on file', failed: 'Failed', ambiguous: 'Ambiguous' };
 
-export default function ResultView({ result, onChooseCandidate, onFollowUp, busy }) {
+export default function ResultView({ result, onChooseCandidate, onFollowUp, busy, emailDate, onChangeOrder }) {
   return (
     <div className={styles.result}>
       <StatusBanner result={result} />
@@ -16,6 +17,17 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
         <p className={styles.mutedText} role="note">
           Recovered from the server after a restart. The original email is not stored (privacy), so the form is empty;
           the saved result below is unchanged.
+        </p>
+      )}
+
+      {/* Issue #60: the API keeps one verified order per session, so changing the
+          order means triaging the same email again; this does it in one click. */}
+      {onChangeOrder && (
+        <p className={styles.mutedText} role="note">
+          Picked the wrong order?{' '}
+          <button type="button" className="btn" onClick={onChangeOrder} disabled={busy}>
+            Choose a different order
+          </button>
         </p>
       )}
 
@@ -29,7 +41,7 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
       <div className={styles.resultGrid}>
         <div className={styles.mainCol}>
           {result.status === 'ambiguous' && result.candidates?.length > 0 && (
-            <CandidatePicker result={result} onChoose={onChooseCandidate} busy={busy} />
+            <CandidatePicker result={result} onChoose={onChooseCandidate} busy={busy} emailDate={emailDate} />
           )}
 
           {result.recommendation && <RecommendationCard rec={result.recommendation} />}
@@ -147,14 +159,26 @@ function RecommendationCard({ rec }) {
   );
 }
 
-function CandidatePicker({ result, onChoose, busy }) {
+// Plain-language gap between an order's creation and the email (Issue #60).
+const describeGap = (d) => {
+  if (d === 0) return 'Created on the email date';
+  const n = Math.abs(d);
+  return `Created ${n} day${n === 1 ? '' : 's'} ${d > 0 ? 'before' : 'after'} the email`;
+};
+
+function CandidatePicker({ result, onChoose, busy, emailDate }) {
+  // Days from each candidate's creation to the email; the smallest
+  // non-negative gap is flagged so the agent can spot the likely order.
+  const gaps = result.candidates.map((c) => daysBefore(c.created, emailDate));
+  const known = gaps.filter((g) => g !== null && g >= 0);
+  const closest = known.length > 1 ? Math.min(...known) : null;
   return (
     <div className={`card ${styles.clarifyCard}`}>
       <span className={styles.kicker}>Clarification needed</span>
       <p className={styles.clarifyQ}>{result.clarification?.question}</p>
       {result.clarification?.hint && <p className={styles.mutedText}>{result.clarification.hint}</p>}
       <div className={styles.candidates}>
-        {result.candidates.map((c) => (
+        {result.candidates.map((c, i) => (
           <div key={`${c.system_version}-${c.order_id}`} className={styles.candidate}>
             <div className={styles.candidateHead}>
               <code className={styles.sysTag}>{c.system_version.toUpperCase()}</code>
@@ -171,6 +195,12 @@ function CandidatePicker({ result, onChoose, busy }) {
               <dt>Postal</dt>
               <dd>{show(c.postal_code)}</dd>
             </dl>
+            {gaps[i] !== null && (
+              <p className={styles.mutedText}>
+                {describeGap(gaps[i])}
+                {gaps[i] === closest && <strong> · closest to the email date</strong>}
+              </p>
+            )}
             <p className={styles.mutedText}>{c.evidence_for}</p>
             <button type="button" className="btn" disabled={busy} onClick={() => onChoose(c)}>
               It is this {c.system_version.toUpperCase()} order

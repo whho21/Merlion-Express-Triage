@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useTriage } from '../contexts/triageContextObject.js';
+import { emailDateFromText, hasEmailDateHeader } from '../utils/emailDate.js';
 import { readRememberedSession } from '../utils/session.js';
 import { featureSource } from '../config.js';
 import SourceTag from '../components/SourceTag.jsx';
@@ -14,6 +16,30 @@ export default function TriagePage() {
   const busy = state.phase === 'submitting';
   const source = featureSource('triage');
   const canRecover = source !== 'off' && !state.result && Boolean(readRememberedSession());
+
+  // Issue #60: true once the agent picks a candidate, so the result can offer
+  // "Choose a different order". Cleared on every new submit or reset.
+  const [pickedOrder, setPickedOrder] = useState(false);
+  const hasHeader = hasEmailDateHeader(state.emailText);
+  const effectiveEmailDate = hasHeader ? emailDateFromText(state.emailText) : state.emailDate;
+  // Only offered while the email text is still on screen (not after a recovery).
+  const canChangeOrder = pickedOrder && Boolean(state.result?.order) && Boolean(state.emailText?.trim());
+
+  function submit(request) {
+    setPickedOrder(false);
+    actions.submit(request);
+  }
+
+  function reset() {
+    setPickedOrder(false);
+    actions.reset();
+  }
+
+  // Re-triage the same email and date as a new session; the candidate cards return.
+  function changeOrder() {
+    setPickedOrder(false);
+    actions.submit({ emailText: state.emailText, emailDate: hasHeader ? undefined : state.emailDate });
+  }
 
   return (
     <div className={styles.page}>
@@ -31,7 +57,7 @@ export default function TriagePage() {
             </button>
           )}
           {state.result && (
-            <button type="button" className="btn" onClick={actions.reset} disabled={busy}>
+            <button type="button" className="btn" onClick={reset} disabled={busy}>
               New complaint
             </button>
           )}
@@ -46,7 +72,7 @@ export default function TriagePage() {
           emailDate={state.emailDate}
           onChange={actions.setEmailText}
           onEmailDateChange={actions.setEmailDate}
-          onSubmit={actions.submit}
+          onSubmit={submit}
           submitting={busy}
           isMock={source === 'demo'}
         />
@@ -55,14 +81,19 @@ export default function TriagePage() {
       {busy && <ProgressSteps />}
 
       {state.phase === 'error' && (
-        <ErrorPanel error={state.error} onRetry={() => actions.retry(state.lastRequest)} onReset={actions.reset} />
+        <ErrorPanel error={state.error} onRetry={() => actions.retry(state.lastRequest)} onReset={reset} />
       )}
 
       {state.result && state.phase !== 'submitting' && (
         <ResultView
           result={state.result}
           busy={busy}
-          onChooseCandidate={(c) => actions.chooseCandidate(state.sessionId, c)}
+          onChooseCandidate={(c) => {
+            setPickedOrder(true);
+            actions.chooseCandidate(state.sessionId, c);
+          }}
+          emailDate={effectiveEmailDate}
+          onChangeOrder={canChangeOrder ? changeOrder : undefined}
           onFollowUp={(msg) => actions.askFollowUp(state.sessionId, msg)}
         />
       )}
