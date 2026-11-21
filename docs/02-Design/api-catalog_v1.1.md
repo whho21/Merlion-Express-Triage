@@ -2,7 +2,7 @@
 
 - **Version:** 1.1
 - **Reviewed:** 20 Nov 2026 (SGT) by John.
-- **Status:** ✅ Complaint triage uses MySQL, cited evidence, and deterministic assessments for supported cases. Weekly Insights uses MySQL when its reporting inputs pass readiness checks, and answer phrasing is optional.
+- **Status:** ✅ Complaint triage uses MySQL, cited evidence and deterministic assessments, with paste hygiene, compliment handling, conflict warnings, identity confirmation and corporate-escalation checks wired. Weekly Insights uses MySQL when its reporting inputs pass readiness checks, and answer phrasing is optional.
 
 One Python HTTP API connects the React screens to internal SQL, file-backed evidence and RAG services. Existing Python tools are identified separately from proposed interfaces; this document does not claim the backend or demo acceptance checks are complete.
 
@@ -31,7 +31,7 @@ The complaint submission, session messages, session retrieval and health handler
 
 | ID | Method and path | Request | Response / purpose | Code status |
 |---|---|---|---|---|
-| HTTP-01 | `POST /api/complaints` | `{email_text, session_id?}` | `ComplaintResult`; start triage, resolve candidates, gather evidence and recommend/clarify/abstain. | ✅ Live with cited order, delivery, GPS, POD, guide, email and rate evidence. Supported policy decisions include late-delivery resolutions and trace referrals. |
+| HTTP-01 | `POST /api/complaints` | `{email_text, session_id?}` | `ComplaintResult`; start triage, resolve candidates, gather evidence and recommend/clarify/abstain. | ✅ Live with cited order, delivery, GPS, POD, guide, email and rate evidence; paste hygiene, compliment handling, conflict warnings, identity confirmation and corporate-escalation checks are wired. Supported policy decisions cover late-delivery resolutions, trace referrals and Wrong-address rejects, with logged client handling shown when it disagrees. |
 | HTTP-02 | `POST /api/sessions/{session_id}/messages` | `{message?, selected_candidate?}` | `ComplaintResult`; continue the same complaint or select a candidate. | ✅ Live with MySQL candidate revalidation and SQLite session updates. Follow-ups use saved evidence and decisions with optional model phrasing. |
 | HTTP-03 | `GET /api/sessions/{session_id}` | Path session ID | `ComplaintResult` plus `messages`, `recovered: true`; recover saved state. | ✅ Live with SQLite recovery of the saved result and sanitised message history. |
 | HTTP-04 | `GET /api/weekly/weeks` | None | `{weeks: string[], timezone: "Asia/Singapore", synthetic?: boolean}`; ascending available week starts. | ✅ The live endpoint lists weeks represented by dated canonical cases in MySQL. It returns `503 DEPENDENCY_UNAVAILABLE` if the reporting inputs are unavailable. |
@@ -218,7 +218,7 @@ Names/arguments in this table are proposed; their implementation can change behi
 
 | ID | Service / proposed inputs | Result / responsibility | Code status |
 |---|---|---|---|
-| TOOL-05 | `resolve_order(order_number, received_at, system_hint=None, contact_context=None)` | Candidate list or verified composite identity; exclude orders created after the complaint and preserve reasons. Contact/case-log links are evidence, not automatic matches. | ✅ Live MySQL order resolution and candidate revalidation are wired. Candidate responses include an operations zone and masked postal code where available. |
+| TOOL-05 | `resolve_order(order_number, received_at, system_hint=None, contact_context=None)` | Candidate list or verified composite identity; exclude orders created after the complaint and preserve reasons. Contact/case-log links are evidence, not automatic matches. | ✅ Live MySQL order resolution and candidate revalidation are wired, gated by the complaint date, complaint-record identity and the one-email-per-box paste check. Candidate responses include an operations zone and masked postal code where available. |
 | TOOL-06 | `get_delivery_history(system_version, order_id)` | Latest exported attempt with delivery/driver citations; retain the established service name but explicitly state that earlier attempts/counts are unavailable. | ✅ Live triage shows the latest exported MySQL delivery event for the verified composite order. The export covers a single event per order. |
 | TOOL-07 | `get_gps_window(driver_id, start_utc, end_utc)` | Cited driver/time pings with raw epoch, normalised time and alignment assumptions; distance requires a supported location reference. | ✅ Live triage checks same-driver GPS pings using the team’s conditional time alignment and cites the source line. The distance timeline requires verified destination coordinates. |
 | TOOL-08 | `get_pod(system_version, order_id)` | File-loading/identity adapter over TOOL-03; preserve extraction failure, identity conflicts and source locators. | ✅ Live triage reads cached POD records for the verified order and checks source hashes. |
