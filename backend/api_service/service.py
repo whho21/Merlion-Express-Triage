@@ -14,6 +14,8 @@ from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
+from .claims import safe_claims
+from . import client_rules
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 from uuid import uuid4
 
@@ -306,6 +308,27 @@ def case_identity_mismatch(provider, timeout, calls, order_id, customer):
     return all(_normalise_name(name) != wanted for name in names)
 
 
+# [rule] client Q40a: the assistant serves complaints only. A request that asks
+# for order details (address, driver, status…) without any complaint content is
+# an order-system lookup, not a triage case. Vague complaints without lookup
+# phrasing stay in the clarification flow — no false refusals.
+LOOKUP_REQUEST_RE = re.compile(
+    r"\b(?:address|driver|recipient|details|information|parcel details|order details)\b", re.I)
+
+
+def is_order_lookup_request(text):
+    """Q40a gate predicate: order reference present, no complaint content, and the
+    text asks for order details rather than reporting a problem."""
+    if not order_references(text):
+        return False
+    category = classify('', text)
+    if category not in ('unclassified', 'compliment'):
+        return False
+    if safe_claims(text)[0]:
+        return False
+    return bool(LOOKUP_REQUEST_RE.search(text or ''))
+
+
 def order_references(text):
     """Map each submitted order number to the explicitly offered system(s).
 
@@ -367,6 +390,20 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
             result.abstention = {'reason': f'This is a compliment, not a complaint. No action needed. {thanks}'}
             result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.']
             return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': effective_date, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Compliment acknowledged; no action needed.'}]}
+        # [rule] client Q40a: the assistant serves complaints only. An order-detail
+        # request with no complaint content is refused and pointed at the order
+        # system, citing the client's answer (issue #61 item 1).
+        if is_order_lookup_request(text):
+            result.status = 'refused'
+            result.guardrail = {'code': 'NON_COMPLAINT_LOOKUP', 'pii_masked': []}
+            result.abstention = {'reason': 'The assistant is for complaints only. For order details, please use the order system.'}
+            cite = client_rules.citation('Q40')
+            if cite:
+                # [cite] the refusal cites the pinned client rule that authorises it.
+                result.citations = [Citation(n=1, source_id=cite['source_id'], type=cite['type'],
+                                             ref=cite['ref'], locator=cite['locator'],
+                                             record_key=cite['record_key'], label=cite['label'])]
+            return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': effective_date, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Request withheld]'}, {'role': 'assistant', 'text': 'Order-detail requests are outside the assistant; use the order system.'}]}
         refs = order_references(text)
         if not refs:
             result.status = 'ambiguous'
