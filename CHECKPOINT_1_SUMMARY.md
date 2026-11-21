@@ -11,9 +11,9 @@
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| **Every business input opened + row/page counts recorded** | ✅ COMPLETE | 40 drivers, 25,833 orders, 24,802 deliveries, 60K GPS records, 90 emails, 80 POD images documented in `data_audit.md` |
+| **Every business input opened + row/page counts recorded** | ✅ COMPLETE | 40 drivers, 25,833 orders, 24,802 deliveries, 60K GPS records, 90 emails, 80 POD images documented in `docs/05-Reviews/data_audit_2026-11-16.md` |
 | **Original archive + separate attachments checked** | ✅ COMPLETE | Attachments audit performed; unresolved omissions (case log) escalated to client; actual replies recorded in `client_qa.md` |
-| **Evidence-backed traps + cleaned-schema Mermaid ER available** | ✅ COMPLETE | `trap_list.md` and `database-design_2026-11-16.md` with Mermaid ER merged to main |
+| **Evidence-backed traps + cleaned-schema Mermaid ER available** | ✅ COMPLETE | `docs/05-Reviews/trap_list_2026-11-16.md` and `docs/02-Design/database-design_2026-11-16.md` with Mermaid ER merged to main |
 | **Architecture proposal + data/complaint flow available** | ✅ COMPLETE | `api-catalog_v0.9.1.md` and architecture diagrams in `docs/02-Design/` |
 | **Each of all five members has substantive attributable commit** | ✅ COMPLETE | All 5 developers in `git log --oneline` with named PRs (see **Git Activity** below) |
 | **Required evidence merged into instructor main** | ✅ COMPLETE | 11 PRs merged; no uncommitted work blocking submission |
@@ -26,14 +26,16 @@
 
 | Deliverable | Status | Evidence |
 |-------------|--------|----------|
-| Email parser (extract complaint text, sender, date) | ✅ DONE | `backend/unstructured/email_parser.py`; handles MIME, attachments, timezone |
-| POD OCR extraction (image → signature, date, notes) | ✅ DONE | `backend/unstructured/pod_extractor.py`; tested on 80 POD images |
-| Rate card parser (April 2026 card → fees, rules) | ✅ DONE | `backend/unstructured/rate_extractor.py`; structured output with version/date metadata |
-| Email search tool (full-text, attachments) | ✅ DONE | `backend/unstructured/search.py`; integrated with C's API |
+| Email parser (extract complaint text, sender, date) | ✅ DONE | `backend/unstructured/emails.py`; reads plain .txt emails (no MIME/attachments) |
+| POD image extraction (image → signature, date, notes) | ✅ DONE | `backend/unstructured/pod.py` + `extract_images.py`; tested on 80 POD images |
+| Rate card parser (April 2026 card → fees, rules) | ✅ DONE | `backend/unstructured/ratecard.py`; structured output with version/date metadata |
+| Email search tool (full-text indexing) | ✅ DONE | `backend/unstructured/search.py`; integrated with C's API |
 | Retrieval + citation (source locators, uncertainty) | ✅ DONE | Locators preserved; citations link to original files |
 | **Developer-reviewed documentation** | ✅ DONE | PR #37: Every function in `backend/unstructured` explained (20 Nov) |
 
 **Handoff:** A's tools ready for B/C integration. Chunk boundaries and embedding model selected per measured examples. All file locators and uncertainty flags documented.
+
+**Open PRs (pending work):** #43, #48, #50 still open (additional extraction improvements)
 
 ---
 
@@ -164,7 +166,7 @@
   - Relationships: case_id, member_role, source metadata
   - Normalization: 1NF/2NF/3NF compliant; no client data exposed
 
-- [x] **Data Quality Trap List** — `docs/01-Plans_Status/trap_list.md`
+- [x] **Data Quality Trap List** — `docs/05-Reviews/trap_list_2026-11-16.md`
   - Postal codes: text encoding verified
   - Order overlap: system_version + order_id key strategy documented
   - GPS timezone: UTC with Singapore offset assumption documented
@@ -172,21 +174,22 @@
   - Delivery date mismatches: documented in audit
 
 - [x] **Architecture Proposal** — `docs/02-Design/api-catalog_v0.9.1.md`
-  - API surface: 4 routes (complaints, candidates, evidence, weekly)
+  - API surface: `/api/complaints` (triage), `/api/sessions/{session_id}` (recovery + messages), `/api/weekly` (dashboard), `/api/health` (status)
+  - Candidates + evidence returned in complaint response (not separate endpoints)
   - Data flow: complaint text → MySQL provider → evidence aggregation → API response
   - Session model: SQLite + recovery testing
   - Guardrails: code-based refusal + logging
   - Error handling: 503/504 graceful degradation
 
 - [x] **Developer Confirmations** — `docs/01-Plans_Status/CHECKPOINT_1_evidence.md`
-  - Ralph: MySQL seeding complete; extraction tools operational
+  - Ralph: Extraction tools operational (emails.py, pod.py, extract_images.py, ratecard.py); PRs #43, #48, #50 pending additional improvements
   - Jenn: Schema creation complete; migrations tested; weekly views working
   - John: API routes operational; session persistence tested
   - Jeffrey: React frontend complete; end-to-end tested
-  - Wai Hong: Eval runner complete; 35 cases passing
+  - Wai Hong: Eval runner complete; 26 cases passing (19 synthetic + 7 SQL)
 
-- [x] **Client Q&A Log** — `docs/01-Plans_Status/client_qa.md`
-  - Case log file: escalation sent 19 Nov; response pending
+- [x] **Client Q&A Workbook** — `docs/00-Biz_Requirements/client_qa_v03_draft1.xlsx`
+  - Case log file: escalation sent 19 Nov; received 16 Nov (500 cases + 505 members loaded)
   - Policy rules: clarification on re-delivery + refund conditions drafted
   - Contact info access: confirmed via POD signature matching
   - GPS boundary rules: escalation sent 19 Nov; response pending
@@ -217,7 +220,7 @@
 
 | Issue | Impact | Mitigation | Timeline |
 |-------|--------|-----------|----------|
-| **Case log file missing** | Weekly dashboard cannot auto-train on actual complaints | Email escalation sent 19 Nov; fallback to email-based weekly log if file not received | External — awaiting client reply |
+| **Case log file missing** | Weekly dashboard awaits live data to populate complaints | Email escalation sent 16 Nov; workbook received 16 Nov (500 cases + 505 members loaded into MySQL) | Loaded; weekly UI ready for live-data demo at C2 |
 | **Policy assessment logic pending** | Recommendations remain "pending policy review" message | Logic scaffolded; specific rules will be implemented in Checkpoint 2 after client reply | Checkpoint 2 scope |
 | **GPS/delivery timezone** | May show time offset; needs context | Documented assumption: GPS UTC → Singapore (+8) offset; shown in evidence | Documented as data quality trap |
 
