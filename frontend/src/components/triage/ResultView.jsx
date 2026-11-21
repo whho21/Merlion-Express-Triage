@@ -38,6 +38,12 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
             <div className={`card ${styles.recCard}`}>
               <span className={styles.kicker}>Customer service referral</span>
               <p>{result.referral.summary} <CitationRefs ids={result.referral.citations} /></p>
+              {result.referral.rationale && (
+                <p className={styles.recWhy}>
+                  <strong>Why: </strong>
+                  {result.referral.rationale}
+                </p>
+              )}
             </div>
           )}
 

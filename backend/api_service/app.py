@@ -369,7 +369,16 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if rule:
             source = add_client_citation(result, rule)
             if source:
-                result['referral'] = {'summary': 'Refer to customer service for a trace.',
+                # [rule] the deciding fields are stated, so agents can check the
+                # referral against the record (issue #61).
+                if rule == 'Q17':
+                    rationale = (f'Client rule Q17: the {order["system_version"].upper()} order is still '
+                                 f'IN_TRANSIT past its promised date ({order["promised_date"]}) and no delivery '
+                                 'record exists.')
+                else:
+                    rationale = ('Client rule Q29: the record shows the order DELIVERED, the customer says it '
+                                 'never arrived, and no proof of delivery is on file.')
+                result['referral'] = {'summary': 'Refer to customer service for a trace.', 'rationale': rationale,
                                       'citations': list(dict.fromkeys(order['citations'] + [source]))}
                 # [honest] a resolution was found, so the pending-resolution
                 # abstention must not stay behind it (issue #61).
