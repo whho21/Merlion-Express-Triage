@@ -47,6 +47,8 @@ def arguments(argv=None):
     parser.add_argument("--mysql-mode", choices=("auto", "local", "docker"), default="auto",
                         help="Reuse a running local MySQL by default; otherwise use Docker.")
     parser.add_argument("--skip-mysql", action="store_true", help="Leave database management to the operator.")
+    parser.add_argument("--skip-data-check", action="store_true",
+                        help="Skip the read-only database data check (database/check_clean_data.py).")
     parser.add_argument("--no-frontend", action="store_true", help="Check prerequisites, then start only API and optional MySQL.")
     parser.add_argument("--frontend-mode", choices=("demo", "live"), default="demo")
     parser.add_argument("--api-port", type=port_number, default=8000)
@@ -247,6 +249,28 @@ def start_database(args) -> None:
         start_mysql()
 
 
+def check_database_data(args) -> None:
+    """Run database/check_clean_data.py: connectivity probe plus the counts that
+    must not be null (clean-case enrichment, weekly views) after a rebuild."""
+    try:
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "database" / "check_clean_data.py")],
+            cwd=ROOT, capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, PYTHONUNBUFFERED="1"))
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Database data check timed out; is MySQL accepting connections?") from exc
+    for line in (result.stdout + result.stderr).splitlines():
+        print(f"    {line}", flush=True)
+    if result.returncode == 0:
+        mark(True, "Database data check passed (row counts and enrichment)")
+    elif result.returncode == 2:
+        raise RuntimeError("Database data check could not connect; check CAPSTONE_DB_* and that MySQL is running.")
+    elif args.frontend_mode == "live":
+        raise RuntimeError("Database data check failed; follow its hints above before live startup.")
+    else:
+        note("Database data check failed; demo mode continues, but live flows will be limited.")
+
+
 def launch(argv, cwd: Path, env, log_path: Path):
     options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     with log_path.open("w", encoding="utf-8") as log:
@@ -302,6 +326,8 @@ def main(argv=None) -> int:
     try:
         if not args.skip_mysql:
             start_database(args)
+            if not args.skip_data_check:
+                check_database_data(args)
         log_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
         print(f"Service logs: {log_dir}", flush=True)
         env = dict(os.environ, PYTHONUNBUFFERED="1", CAPSTONE_FRONTEND_PORT=str(args.frontend_port))
