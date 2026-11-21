@@ -77,6 +77,11 @@ def gather_rate(provider, evidence_service, identity):
         order_source = {'source_id': 'sql:orders', 'type': 'sql', 'ref': 'merlion_express.orders',
                         'locator': 'system_version/order_id', 'record_key': identity}
         result.update(citations=[order_source, citation], versions=versions)
+        # [rule] COD assessment inputs (guide: collected vs cod_amount + handling fee;
+        # client Q10): the order's cod_amount and the card's fee rule travel to the
+        # assessment, which never computes an amount without a verified collection.
+        result['expected_cod'] = inputs.get('expected_cod')
+        result['cod_handling'] = record.get('notes', {}).get('cod_handling')
         card.update(status='partial', summary='The cited rate card gives the calculated standard delivery charge; actual payment and any repeat-attempt fee are unverified.')
         facts = card['facts']
         facts.extend([('Price zone', entry['price_zone']), ('Weight band', entry['band']),
@@ -133,5 +138,5 @@ def gather_rate(provider, evidence_service, identity):
         return result
     except (OSError, KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
         card.update(status='failed', summary='The rate card or the required pricing evidence could not be verified.', facts=[])
-        result.update(citations=[], versions={}, delivery_fee_sgd=None)
+        result.update(citations=[], versions={}, delivery_fee_sgd=None, expected_cod=None, cod_handling=None)
         return result
