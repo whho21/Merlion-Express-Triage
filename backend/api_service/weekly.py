@@ -171,6 +171,26 @@ class MySqlWeeklySource:
                 GROUP BY driver_code, category
             """, (week_start, week_start))
             driver_category_rows = cursor.fetchall()
+            # [rule] trend: 12-week window ending at the selected week (client contract
+            # in the demo and eval fixtures), same zone view semantics.
+            cursor.execute("""
+                SELECT week_start, reporting_zone, complaints
+                FROM view_weekly_complaints_by_zone
+                WHERE week_start >= DATE_SUB(%s, INTERVAL 77 DAY) AND week_start <= %s
+                ORDER BY week_start
+            """, (week_start, week_start))
+            trend_rows = cursor.fetchall()
+            # [rule] zone x category matrix for the selected week, same predicates as the views.
+            cursor.execute("""
+                SELECT COALESCE(NULLIF(TRIM(c.reporting_zone), ''), 'Unknown') AS zone,
+                       COALESCE(NULLIF(TRIM(c.category), ''), 'unclassified') AS category,
+                       COUNT(*) AS complaints
+                FROM clean_cases c
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                  AND LOWER(COALESCE(c.category, '')) NOT LIKE '%%compliment%%'
+                GROUP BY zone, category
+            """, (week_start, week_start))
+            zone_category_rows = cursor.fetchall()
 
         zone_complaints = sum(int(row['complaints']) for row in zone_rows)
         driver_complaints = sum(int(row['complaints']) for row in driver_rows)
@@ -219,6 +239,32 @@ class MySqlWeeklySource:
             for row in driver_rows
         ]
 
+        # [rule] 12-week trend; weeks with no complaints in the window are omitted
+        # (the page renders gaps as empty weeks, never invented zeros).
+        by_week: dict[str, dict] = {}
+        for row in trend_rows:
+            key = str(row['week_start'])
+            entry = by_week.setdefault(key, {'week_start': key, 'total': 0, 'by_zone': {}})
+            count = int(row['complaints'])
+            entry['total'] += count
+            entry['by_zone'][row['reporting_zone']] = count
+        trend = [by_week[key] for key in sorted(by_week)]
+
+        categories = sorted({row['category'] for row in zone_category_rows})
+        zone_names = [row['zone'] for row in by_zone]
+        matrix = {(row['zone'], row['category']): int(row['complaints']) for row in zone_category_rows}
+        zone_category = {
+            'zones': zone_names,
+            'categories': categories,
+            'rows': [{'zone': zone, 'values': [matrix.get((zone, category), 0) for category in categories]}
+                     for zone in zone_names],
+        }
+        category_totals = {}
+        for row in zone_category_rows:
+            category_totals[row['category']] = category_totals.get(row['category'], 0) + int(row['complaints'])
+        by_category = [{'category': category, 'complaints': count}
+                       for category, count in sorted(category_totals.items(), key=lambda item: (-item[1], item[0]))]
+
         return {
             'period': {
                 'week_start': week_start,
@@ -248,18 +294,16 @@ class MySqlWeeklySource:
             },
             'by_zone': by_zone,
             'by_driver': by_driver,
-            'by_category': [],
+            'by_category': by_category,
             'by_resolution': [],
-            'zone_category': {
-                'zones': [row['zone'] for row in by_zone],
-                'categories': [],
-                'rows': [],
-            },
-            'trend': [],
+            'zone_category': zone_category,
+            'trend': trend,
             'limitations': [
                 # [honest] limitations travel with the result.
                 'Canonical/deduplication and unresolved identity rules remain under review.',
-                'Category, resolution, refunds, approvals and guide gaps are not fully published.',
+                'Resolution mix, refunds, approvals and guide gaps are not fully published.',
+                # [rule] case-log category spellings vary (client Q15); counts are by logged category.
+                'Category counts use the logged category value; the client\'s spelling confirmation (Q15) is pending.',
             ],
             'citations': [],
         }
