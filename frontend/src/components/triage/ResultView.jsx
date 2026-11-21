@@ -171,7 +171,7 @@ function CandidatePicker({ result, onChoose, busy, emailDate }) {
   // non-negative gap is flagged so the agent can spot the likely order.
   const gaps = result.candidates.map((c) => daysBefore(c.created, emailDate));
   const known = gaps.filter((g) => g !== null && g >= 0);
-  const closest = known.length > 1 ? Math.min(...known) : null;
+  const closest = known.length > 0 ? Math.min(...known) : null; // John's PR #64 review: mark even when only one date is known
   return (
     <div className={`card ${styles.clarifyCard}`}>
       <span className={styles.kicker}>Clarification needed</span>
