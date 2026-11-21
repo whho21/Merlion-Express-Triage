@@ -1,4 +1,14 @@
+import { API_BASE, featureSource } from '../../config.js';
 import styles from './Triage.module.css';
+
+// Issue #61 item 10: the API serves only images cited in this session
+// (GET /api/images/{ref}?session_id=...). Each path segment is encoded so the
+// slashes in the ref stay as path separators. API_BASE is '' in dev, so the
+// request goes through the Vite /api proxy like every other call.
+function imageUrl(ref, sessionId) {
+  const path = String(ref).split('/').map(encodeURIComponent).join('/');
+  return `${API_BASE}/api/images/${path}?session_id=${encodeURIComponent(sessionId)}`;
+}
 
 const TYPE_LABEL = {
   sql: 'Table',
@@ -66,7 +76,9 @@ function formatKey(key) {
 }
 
 /** Numbered source list: every fact on screen traces back to a table, file or image. */
-export function CitationList({ citations }) {
+export function CitationList({ citations, sessionId }) {
+  // Photos can only be opened from the live API (demo data has no image route).
+  const canOpenImages = Boolean(sessionId) && featureSource('triage') !== 'demo';
   if (!citations?.length) {
     return <p className={styles.mutedText}>No sources were used for this answer.</p>;
   }
@@ -95,6 +107,12 @@ export function CitationList({ citations }) {
                 </>
               )}
             </div>
+            {/* A real URL, so opening it in a new tab is intended here. */}
+            {c.type === 'image' && canOpenImages && (
+              <a className={styles.citeMeta} href={imageUrl(c.ref, sessionId)} target="_blank" rel="noopener noreferrer">
+                View photo ↗
+              </a>
+            )}
           </div>
         </li>
       ))}
