@@ -13,8 +13,7 @@ from datetime import date, datetime
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-
+from fastapi.responses import FileResponse, JSONResponse
 from backend.unstructured.emails import classify
 from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
 from .corporate import account_in, apply_escalation, month_of, valid_history
@@ -592,6 +591,31 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return error(409, 'SESSION_RESTART_REQUIRED', 'This older session cannot be safely verified. Start a new complaint.')
         result = dict(state['result'], request_id=new_id('req'), recovered=True, messages=state['messages'])
         return result
+
+    # [guard] only an image the saved session actually cites can be opened, only
+    # from inside data/, and only with an image media type (issue #61 item 10:
+    # POD and rate-card photos must be openable from the UI).
+    IMAGE_MIME = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
+    image_root = Path(getattr(evidence_service, 'root', Path(__file__).resolve().parents[2]))
+
+    @app.get('/api/images/{image_ref:path}')
+    def image_file(image_ref: str, session_id: str = ''):
+        from pathlib import PurePosixPath
+        state = load(session_id)
+        if state is None:
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        cited = any(isinstance(citation, dict) and citation.get('type') == 'image' and citation.get('ref') == image_ref
+                    for citation in (state['result'].get('citations') or []))
+        logical = PurePosixPath(image_ref)
+        if (not cited or '\\' in image_ref or logical.is_absolute() or not logical.parts
+                or logical.parts[0] != 'data' or '..' in logical.parts
+                or logical.suffix.lower() not in IMAGE_MIME):
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        path = (image_root / logical).resolve()
+        if not path.is_relative_to((image_root / 'data').resolve()) or not path.is_file() \
+                or path.stat().st_size > 25_000_000:
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        return FileResponse(path, media_type=IMAGE_MIME[logical.suffix.lower()])
 
     @app.post('/api/sessions/{session_id}/messages', response_model=ComplaintResult)
     def message(session_id: str, body: MessageRequest):
