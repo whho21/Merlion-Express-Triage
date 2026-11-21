@@ -8,7 +8,14 @@ const TYPE_LABEL = {
   log: 'GPS log',
 };
 
-/** Inline footnote marker, e.g. [3]. Links to the source list so keyboard and screen-reader users can follow it. */
+// A citation marker is an in-page action, not a link: a <button> has no URL, so
+// middle-click or "Open link in new tab" can no longer open the invalid
+// #cite-n route (Issue #60, P3 follow-up from the PR #36 review). These inline
+// resets remove the browser's default button border and font so the marker
+// keeps the existing .ref chip look.
+const REF_RESET = { border: 0, font: 'inherit', lineHeight: 'inherit', cursor: 'pointer' };
+
+/** Inline footnote marker, e.g. [3]. A button that scrolls to the source list, usable by keyboard and screen readers. */
 export function CitationRefs({ ids }) {
   if (!ids?.length) return null;
 
@@ -26,15 +33,16 @@ export function CitationRefs({ ids }) {
   return (
     <span className={styles.refs}>
       {ids.map((n) => (
-        <a
+        <button
           key={n}
-          href={`#cite-${n}`}
+          type="button"
           onClick={(event) => goToSource(event, n)}
           className={styles.ref}
+          style={REF_RESET}
           aria-label={`Source ${n}`}
         >
           {n}
-        </a>
+        </button>
       ))}
     </span>
   );
