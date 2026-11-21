@@ -21,6 +21,11 @@ ANSWERS = {
     'Q16': "Approvals and business customers. Yes, flag any refund over $50 that I haven't approved. We don't mark business customers in the log, so you'll only know it's one when the customer quotes their business account number. Count \"three complaints in a month\" by calendar month.",
     'Q17': 'Parcel still in transit after the promised date. Send it to my team to trace.',
     'Q29': '"Delivered" but the customer says it never came, and no proof of delivery. Send it to my team to trace straight away.',
+    # [rule] client Q40 (21 Nov): the assistant serves complaints only; order-detail
+    # requests are refused and pointed at the order system. Verbatim answer, which
+    # must match client_rules.xlsx exactly (the citation check compares them).
+    'Q40': ('Q40a. The assistant is for complaints only. If someone asks it for an address or a driver without a complaint, it should say no and point them to our normal order system. That is where my agents look things up, and it keeps a record of who looked.\n\n'
+            'Q40b. No names on the candidate cards. Order number, status, zone and masked postal code are enough. My agents confirm the order with the customer first, then the name can appear.'),
 }
 
 
