@@ -81,6 +81,16 @@ class OrderNumberTests(unittest.TestCase):
         r = parse("Item missing from parcel", "Order V2-20009 arrived open.")
         self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], "v2"))
 
+    # [rule] client Q12: '#', 'ORD' and a space after V1 are agent typing styles;
+    # '#' and 'ORD' do not name a system, a space after V1 does.
+    def test_case_log_reference_formats_are_orders(self):
+        r = parse("Item missing from parcel", "v1 20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], "v1"))
+        r = parse("Item missing from parcel", "#20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], None))
+        r = parse("Item missing from parcel", "ORD20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], None))
+
     def test_block_phone_postal_and_amount_are_not_orders(self):
         body = "Order 20010. I stay blk 12345. Call 91234567, postal 123456, paid $20011."
         self.assertEqual(parse("Wrong address delivered", body)["order_numbers"], ["20010"])
