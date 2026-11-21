@@ -10,8 +10,8 @@ cases define week coverage, including weeks with only compliments.
 - Compliments are excluded from complaint counts.
 - Zone: operations zone from the delivery-address town via the reviewed
   mapping; unresolved attribution stays Unknown (client Q03).
-- guide_gaps: historical agent resolution differs from Resolution Guide v2,
-  which is the authority for every case (client Q02).
+- guide_gaps: confirmed gap = refund above S$50 without PN approval
+  (client Q16); still-to-check flags are counted separately (client Q31).
 - Missing inputs leave metrics null; unknown attribution is never a zero.
 """
 from __future__ import annotations
@@ -64,10 +64,10 @@ class UnavailableWeeklySource:
         if self.failed:
             raise WeeklyUnavailable('weekly reporting is unavailable')
         # [honest] Catalog HTTP-04: an empty list is the honest no-available-weeks answer.
-        # Catalog HTTP-04: an empty list is the honest no-available-weeks answer.
         return []
 
     def result(self, week_start):
+        # [honest] the unconfigured default never invents aggregates: it refuses.
         raise WeeklyUnavailable('weekly aggregates are not published yet')
 
 
@@ -92,6 +92,7 @@ class MySqlWeeklySource:
 
     @staticmethod
     def _connect():
+        # [bound] 3s connection timeout: readiness and reads fail fast, never hang.
         return mysql.connector.connect(**_config(), charset='utf8mb4', connection_timeout=3)
 
     @contextmanager
@@ -107,6 +108,8 @@ class MySqlWeeklySource:
         except WeeklySourceError:
             raise
         except Exception as exc:
+            # [guard] raw database errors never leave this module: they become the
+            # fixed, credential-free 'weekly reporting is unavailable' message.
             raise WeeklyUnavailable('weekly reporting is unavailable') from exc
         finally:
             if cursor is not None:
@@ -117,7 +120,10 @@ class MySqlWeeklySource:
                     connection.close()
 
     def check_ready(self):
-        # Exercise all reporting inputs independently of the orders provider.
+        # [integrity] readiness exercises every reporting input independently of the
+        # orders provider: dated cases, then each reviewed view; startup reports the
+        # weekly feature unavailable when any input is missing.
+        # [bound] LIMIT 1 probes: readiness reads structure, never full result sets.
         with self._snapshot() as cursor:
             cursor.execute('SELECT opened_on FROM clean_cases WHERE opened_on IS NOT NULL LIMIT 1')
             if not cursor.fetchall():
@@ -128,6 +134,9 @@ class MySqlWeeklySource:
             cursor.fetchall()
 
     def weeks(self):
+        # [rule] client definitions: published weeks come from dated canonical cases,
+        # bucketed Monday–Sunday SGT by Date Opened.
+        # [honest] compliment-only weeks are published too — coverage, not complaint counts.
         with self._snapshot() as cursor:
             cursor.execute("""
                 SELECT DISTINCT DATE_SUB(opened_on, INTERVAL WEEKDAY(opened_on) DAY) AS week_start
@@ -140,6 +149,9 @@ class MySqlWeeklySource:
         validate_week_start(week_start)
         week_end = date.fromisoformat(week_start) + timedelta(days=6)
         with self._snapshot() as cursor:
+            # [integrity] coverage first: an unknown or empty week is 404 WeeklyNotFound,
+            # never zero-filled; compliment-only weeks still count as coverage.
+            # [tz] opened_on is a DATE; the Mon–Sun SGT bucket is the comparison window.
             cursor.execute("""
                 SELECT opened_on FROM clean_cases
                 WHERE opened_on >= %s AND opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
@@ -147,6 +159,10 @@ class MySqlWeeklySource:
             """, (week_start, week_start))
             if not cursor.fetchall():
                 raise WeeklyNotFound()
+            # [rule] client definitions: zone and driver weekly aggregates come from
+            # B's reviewed views — dedup canonical cases, compliments excluded,
+            # unresolved attribution stays Unknown (Q01/Q03/Q21).
+            # [bound] aggregates are precomputed in the views; no row scanning here.
             cursor.execute("""
                 SELECT reporting_zone, complaints FROM view_weekly_complaints_by_zone
                 WHERE week_start = %s ORDER BY reporting_zone
@@ -261,6 +277,7 @@ class MySqlWeeklySource:
 
         def modal(rows, value_key):
             """Highest-count value per driver; ties break alphabetically (deterministic)."""
+            # [rule] deterministic tie-break so published rankings are reproducible.
             best = {}
             for row in rows:
                 driver, count = row['driver_code'], int(row['complaints'])
@@ -280,6 +297,8 @@ class MySqlWeeklySource:
             }
             for row in zone_rows
         ]
+        # [honest] a driver missing from the attribute rows still publishes with the
+        # Unknown/unclassified defaults — attribution gaps are never dropped.
         by_driver = [
             {
                 'driver_code': row['driver_code'],
@@ -302,6 +321,8 @@ class MySqlWeeklySource:
         trend = [by_week[key] for key in sorted(by_week)]
 
         categories = sorted({row['category'] for row in zone_category_rows})
+        # [rule] the heat map aligns each zone's values to the sorted category list;
+        # missing combinations publish as 0 (no complaints of that kind), never null.
         zone_names = [row['zone'] for row in by_zone]
         matrix = {(row['zone'], row['category']): int(row['complaints']) for row in zone_category_rows}
         zone_category = {
@@ -355,6 +376,7 @@ class MySqlWeeklySource:
             'period': {
                 'week_start': week_start,
                 'week_end': week_end.isoformat(),
+                # [tz] the reporting period is Singapore time by client definition (Q01).
                 'timezone': 'Asia/Singapore',
             },
             # [rule] the counting definitions travel with the result so the page can show them.
@@ -386,4 +408,7 @@ class MySqlWeeklySource:
                 'Category counts use the logged category value; the client\'s spelling confirmation (Q15) is pending.',
             ],
             'citations': [],
+            # [honest] no numbered citations: the page's provenance is the definitions
+            # array (the counting rules above) plus the limitations — aggregates are
+            # computed from the reviewed views, not cited documents.
         }
