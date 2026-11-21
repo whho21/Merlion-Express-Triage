@@ -76,7 +76,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             [{'resolution': 'Refund', 'cases': 3},
              {'resolution': 'Apology only', 'cases': 2}],
             [{'compliments': 1}],
-            [{'rows_logged': 6}],
+            [{'rows_logged': 7}],
             [{'refunds_sgd': 231.16, 'vouchers_sgd': 40, 'approvals_needed': 2,
               'approvals_missing': 1, 'to_check': 2}],
         ])
@@ -110,7 +110,8 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['by_resolution'],
                          [{'resolution': 'Refund', 'cases': 3},
                           {'resolution': 'Apology only', 'cases': 2}])
-        self.assertEqual(result['totals']['rows_logged'], 6)
+        self.assertEqual(result['totals']['rows_logged'], 7)
+        # [rule] B-confirmed identity: rows_logged = complaints + compliments + duplicates.
         self.assertEqual(result['totals']['duplicates_merged'], 1)
         self.assertEqual(result['totals']['compliments_excluded'], 1)
         self.assertEqual(result['totals']['refunds_sgd'], 231.16)
@@ -171,6 +172,37 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         cursor = FakeWeeklyCursor([[]])
         with self.assertRaises(WeeklyNotFound):
             MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
+
+    def test_b_confirmed_amount_and_duplicate_rules(self):
+        """Issue #73 amendments: excluded ≠ zero for amounts; duplicates identity."""
+        base = [
+            [{'opened_on': '2026-02-16'}],
+            [{'reporting_zone': 'Central', 'complaints': 3}],
+            [{'driver_code': 'DRV001', 'complaints': 3}],
+            [{'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 3}],
+            [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 3}],
+            [], [],
+            [{'resolution': 'Refund', 'cases': 3},
+             {'resolution': 'Compensate', 'cases': 2}],
+            [{'compliments': 2}],
+            [{'rows_logged': 5}],
+        ]
+        # Refund/Compensate buckets present but no parsed amounts → null (unknown), not 0.
+        cursor = FakeWeeklyCursor(base + [[{'refunds_sgd': None, 'vouchers_sgd': None,
+                                            'approvals_needed': 0, 'approvals_missing': 0, 'to_check': 0}]])
+        result = MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
+        self.assertIsNone(result['totals']['refunds_sgd'])
+        self.assertIsNone(result['totals']['vouchers_sgd'])
+        # [rule] rows_logged = complaints + compliments + duplicates.
+        self.assertEqual(result['totals']['duplicates_merged'], 0)
+        # No Refund/Compensate buckets in the week → zero is real.
+        cursor = FakeWeeklyCursor(base[:7] + [[{'resolution': 'Re-deliver', 'cases': 3}]] + base[8:10]
+                                  + [[{'refunds_sgd': None, 'vouchers_sgd': None,
+                                       'approvals_needed': 0, 'approvals_missing': 0, 'to_check': 0}]])
+        result = MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
+        self.assertEqual(result['totals']['refunds_sgd'], 0.0)
+        self.assertEqual(result['totals']['vouchers_sgd'], 0.0)
+        self.assertEqual(result['totals']['duplicates_merged'], 0)
 
     def test_database_failure_is_sanitized_on_both_routes(self):
         def broken():

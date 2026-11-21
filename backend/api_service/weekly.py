@@ -77,6 +77,16 @@ class MySqlWeeklySource:
     available = True
     synthetic = False
 
+    @staticmethod
+    def _published_amount(total, bucket, resolution_rows):
+        """B-confirmed rule (issue #73): totals are parsed logged amounts only;
+        a missing or unparseable amount is excluded, never published as a real
+        zero. When the week has no case in the bucket at all, zero is real."""
+        has_bucket = any(row['resolution'] == bucket for row in resolution_rows)
+        if total is None:
+            return None if has_bucket else 0.0
+        return float(total)
+
     def __init__(self, connection_factory=None):
         self._connection_factory = connection_factory or self._connect
 
@@ -310,21 +320,29 @@ class MySqlWeeklySource:
         # separate numbers; the confirmed set is refunds above S$50 without PN
         # approval (client Q16). 'guide_gaps_to_check' is additive to the published
         # totals contract until B/D adopt it.
+        # [rule] B-confirmed identity (issue #73): rows_logged = complaints +
+        # compliments_excluded + duplicates_merged; member rows follow the
+        # canonical case's week.
         rows_logged = int((members_row.get('rows_logged') if members_row else 0) or 0)
+        compliments_excluded = int((compliments_row.get('compliments') if compliments_row else 0) or 0)
         confirmed_gaps = int((money_row.get('approvals_missing') if money_row else 0) or 0)
         to_check = int((money_row.get('to_check') if money_row else 0) or 0)
         totals = {
             'rows_logged': rows_logged,
             'complaints': zone_complaints,
-            'duplicates_merged': max(rows_logged - zone_complaints, 0),
-            'compliments_excluded': int((compliments_row.get('compliments') if compliments_row else 0) or 0),
+            'duplicates_merged': max(rows_logged - zone_complaints - compliments_excluded, 0),
+            'compliments_excluded': compliments_excluded,
             # [honest] unknown attribution stays visible, never dropped or reassigned.
             'unknown_zone': sum(int(row['complaints']) for row in zone_rows if row['reporting_zone'] == 'Unknown'),
             'unknown_driver': sum(int(row['complaints']) for row in driver_rows if row['driver_code'] == 'Unknown'),
-            # [rule] logged amounts (client Q14 defines how a refund is derived; the
-            # logged value is what was actually paid). A zero is a real zero.
-            'refunds_sgd': float((money_row.get('refunds_sgd') if money_row else 0) or 0),
-            'vouchers_sgd': float((money_row.get('vouchers_sgd') if money_row else 0) or 0),
+            # [rule] B-confirmed (issue #73): logged, parsed amounts only; missing or
+            # unparseable values are excluded, never treated as a real zero. A week
+            # whose resolution buckets imply no refunds/compensations at all is a
+            # real zero; a bucket present with no parsed amount stays null (unknown).
+            'refunds_sgd': self._published_amount(money_row.get('refunds_sgd') if money_row else None,
+                                                  'Refund', resolution_rows),
+            'vouchers_sgd': self._published_amount(money_row.get('vouchers_sgd') if money_row else None,
+                                                   'Compensate', resolution_rows),
             'approvals_needed': int((money_row.get('approvals_needed') if money_row else 0) or 0),
             'approvals_missing': confirmed_gaps,
             'guide_gaps': confirmed_gaps,
@@ -348,7 +366,7 @@ class MySqlWeeklySource:
                 # [rule] client Q13/Q14/Q16/Q31: resolution buckets and gap counting travel with the result.
                 ['Resolution', 'Logged resolution: re-deliver, refund, compensate, reject, apology only (client Q13)'],
                 ['Guide gaps', 'Confirmed: refunds above S$50 without PN approval (client Q16). To-check counts stay separate (client Q31)'],
-                ['Refunds', 'Logged refunded amounts (client Q14 defines the derivation; the log records what was paid)'],
+                ['Refunds', 'Parsed logged amounts only; missing or unparseable values are excluded, never counted as zero (B-confirmed, issue #73)'],
             ],
             'totals': totals,
             'by_zone': by_zone,
