@@ -191,6 +191,47 @@ class MySqlWeeklySource:
                 GROUP BY zone, category
             """, (week_start, week_start))
             zone_category_rows = cursor.fetchall()
+            # [rule] client Q13: the log's five resolution buckets are already uniform
+            # (Refund / Re-deliver / Reject / Apology only / Compensate); the guide
+            # itself specifies 'Apology only', so it stays the fifth outcome.
+            cursor.execute("""
+                SELECT COALESCE(NULLIF(TRIM(c.historical_resolution), ''), 'Unrecorded') AS resolution,
+                       COUNT(*) AS cases
+                FROM clean_cases c
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                  AND LOWER(COALESCE(c.category, '')) NOT LIKE '%%compliment%%'
+                GROUP BY resolution
+                ORDER BY cases DESC, resolution
+            """, (week_start, week_start))
+            resolution_rows = cursor.fetchall()
+            # [rule] client Q01/Q21: compliments are logged but excluded from complaints;
+            # one complaint = one case, duplicates merged but never deleted.
+            cursor.execute("""
+                SELECT COUNT(*) AS compliments FROM clean_cases c
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                  AND LOWER(COALESCE(c.category, '')) LIKE '%%compliment%%'
+            """, (week_start, week_start))
+            compliments_row = cursor.fetchone() or {}
+            cursor.execute("""
+                SELECT COUNT(*) AS rows_logged FROM clean_case_members m
+                JOIN clean_cases c ON c.case_id = m.case_id
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+            """, (week_start, week_start))
+            members_row = cursor.fetchone() or {}
+            # [rule] client Q14/Q16: refunds and vouchers are the logged amounts; every
+            # refund above S$50 needs PN approval (Head of CX), so a logged refund above
+            # S$50 without PN approval is a confirmed guide gap (client Q31: confirmed
+            # cases published, checks still needed counted separately).
+            cursor.execute("""
+                SELECT SUM(c.refund_amount) AS refunds_sgd, SUM(c.voucher_amount) AS vouchers_sgd,
+                       SUM(c.refund_amount > 50) AS approvals_needed,
+                       SUM(c.refund_amount > 50 AND c.approval_status <> 'PN_APPROVED') AS approvals_missing,
+                       SUM(c.guide_gap_status IN ('late_not_assessed', 'cod_not_assessed',
+                                                  'corporate_not_assessed')) AS to_check
+                FROM clean_cases c
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+            """, (week_start, week_start))
+            money_row = cursor.fetchone() or {}
 
         zone_complaints = sum(int(row['complaints']) for row in zone_rows)
         driver_complaints = sum(int(row['complaints']) for row in driver_rows)
@@ -265,6 +306,33 @@ class MySqlWeeklySource:
         by_category = [{'category': category, 'complaints': count}
                        for category, count in sorted(category_totals.items(), key=lambda item: (-item[1], item[0]))]
 
+        # [rule] client Q31: confirmed guide gaps and still-to-check cases are two
+        # separate numbers; the confirmed set is refunds above S$50 without PN
+        # approval (client Q16). 'guide_gaps_to_check' is additive to the published
+        # totals contract until B/D adopt it.
+        rows_logged = int((members_row.get('rows_logged') if members_row else 0) or 0)
+        confirmed_gaps = int((money_row.get('approvals_missing') if money_row else 0) or 0)
+        to_check = int((money_row.get('to_check') if money_row else 0) or 0)
+        totals = {
+            'rows_logged': rows_logged,
+            'complaints': zone_complaints,
+            'duplicates_merged': max(rows_logged - zone_complaints, 0),
+            'compliments_excluded': int((compliments_row.get('compliments') if compliments_row else 0) or 0),
+            # [honest] unknown attribution stays visible, never dropped or reassigned.
+            'unknown_zone': sum(int(row['complaints']) for row in zone_rows if row['reporting_zone'] == 'Unknown'),
+            'unknown_driver': sum(int(row['complaints']) for row in driver_rows if row['driver_code'] == 'Unknown'),
+            # [rule] logged amounts (client Q14 defines how a refund is derived; the
+            # logged value is what was actually paid). A zero is a real zero.
+            'refunds_sgd': float((money_row.get('refunds_sgd') if money_row else 0) or 0),
+            'vouchers_sgd': float((money_row.get('vouchers_sgd') if money_row else 0) or 0),
+            'approvals_needed': int((money_row.get('approvals_needed') if money_row else 0) or 0),
+            'approvals_missing': confirmed_gaps,
+            'guide_gaps': confirmed_gaps,
+            'guide_gaps_to_check': to_check,
+        }
+        by_resolution = [{'resolution': row['resolution'], 'cases': int(row['cases'])}
+                         for row in resolution_rows]
+
         return {
             'period': {
                 'week_start': week_start,
@@ -277,31 +345,25 @@ class MySqlWeeklySource:
                 ['Canonical complaint', 'Cases in the published clean case log; compliment categories excluded'],
                 ['Zone', 'Operations zone or Unknown'],
                 ['Driver', 'Driver code or Unknown'],
+                # [rule] client Q13/Q14/Q16/Q31: resolution buckets and gap counting travel with the result.
+                ['Resolution', 'Logged resolution: re-deliver, refund, compensate, reject, apology only (client Q13)'],
+                ['Guide gaps', 'Confirmed: refunds above S$50 without PN approval (client Q16). To-check counts stay separate (client Q31)'],
+                ['Refunds', 'Logged refunded amounts (client Q14 defines the derivation; the log records what was paid)'],
             ],
-            'totals': {
-                'rows_logged': None,
-                'complaints': zone_complaints,
-                'duplicates_merged': None,
-                'compliments_excluded': None,
-                # [honest] unknown attribution stays visible, never dropped or reassigned.
-                'unknown_zone': sum(int(row['complaints']) for row in zone_rows if row['reporting_zone'] == 'Unknown'),
-                'unknown_driver': sum(int(row['complaints']) for row in driver_rows if row['driver_code'] == 'Unknown'),
-                'refunds_sgd': None,
-                'vouchers_sgd': None,
-                'approvals_needed': None,
-                'approvals_missing': None,
-                'guide_gaps': None,
-            },
+            'totals': totals,
             'by_zone': by_zone,
             'by_driver': by_driver,
             'by_category': by_category,
-            'by_resolution': [],
+            'by_resolution': by_resolution,
             'zone_category': zone_category,
             'trend': trend,
             'limitations': [
                 # [honest] limitations travel with the result.
                 'Canonical/deduplication and unresolved identity rules remain under review.',
-                'Resolution mix, refunds, approvals and guide gaps are not fully published.',
+                # [honest] the full guide-rule engine (checking every logged resolution
+                # against Resolution Guide v2) is not implemented; only the S$50
+                # approval gap is a confirmed, client-ruled difference (Q16/Q31).
+                'Guide-gap comparison covers refunds above S$50 only; late/COD/corporate checks stay in guide_gaps_to_check.',
                 # [rule] case-log category spellings vary (client Q15); counts are by logged category.
                 'Category counts use the logged category value; the client\'s spelling confirmation (Q15) is pending.',
             ],
