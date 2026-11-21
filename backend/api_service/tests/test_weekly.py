@@ -22,6 +22,9 @@ class FakeWeeklyCursor:
     def fetchall(self):
         return self.current
 
+    def fetchone(self):
+        return self.current[0] if self.current else None
+
     def close(self):
         pass
 
@@ -70,6 +73,12 @@ class MySqlWeeklySourceTests(unittest.TestCase):
              {'week_start': '2026-02-09', 'reporting_zone': 'East', 'complaints': 2}],
             [{'zone': 'Central', 'category': 'late', 'complaints': 3},
              {'zone': 'Unknown', 'category': 'cod_wrong', 'complaints': 2}],
+            [{'resolution': 'Refund', 'cases': 3},
+             {'resolution': 'Apology only', 'cases': 2}],
+            [{'compliments': 1}],
+            [{'rows_logged': 6}],
+            [{'refunds_sgd': 231.16, 'vouchers_sgd': 40, 'approvals_needed': 2,
+              'approvals_missing': 1, 'to_check': 2}],
         ])
         source = MySqlWeeklySource(
             connection_factory=lambda: FakeWeeklyConnection(cursor)
@@ -97,6 +106,19 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['by_category'],
                          [{'category': 'late', 'complaints': 3},
                           {'category': 'cod_wrong', 'complaints': 2}])
+        # [rule] client Q01/Q13/Q14/Q16/Q31: logged totals and resolution mix.
+        self.assertEqual(result['by_resolution'],
+                         [{'resolution': 'Refund', 'cases': 3},
+                          {'resolution': 'Apology only', 'cases': 2}])
+        self.assertEqual(result['totals']['rows_logged'], 6)
+        self.assertEqual(result['totals']['duplicates_merged'], 1)
+        self.assertEqual(result['totals']['compliments_excluded'], 1)
+        self.assertEqual(result['totals']['refunds_sgd'], 231.16)
+        self.assertEqual(result['totals']['vouchers_sgd'], 40)
+        self.assertEqual(result['totals']['approvals_needed'], 2)
+        self.assertEqual(result['totals']['approvals_missing'], 1)
+        self.assertEqual(result['totals']['guide_gaps'], 1)
+        self.assertEqual(result['totals']['guide_gaps_to_check'], 2)
 
     def test_modal_ties_break_alphabetically_and_mismatches_raise(self):
         cursor = FakeWeeklyCursor([
@@ -106,8 +128,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             [{'driver_code': 'DRV001', 'zone': 'East', 'complaints': 1},
              {'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 1}],
             [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 2}],
-            [],
-            [],
+            [], [], [], [], [], [], [],
         ])
         result = MySqlWeeklySource(
             connection_factory=lambda: FakeWeeklyConnection(cursor)
@@ -121,8 +142,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             [{'driver_code': 'DRV001', 'complaints': 2}],
             [{'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 1}],
             [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 2}],
-            [],
-            [],
+            [], [], [], [], [], [], [],
         ])
         with self.assertRaises(WeeklyUnavailable):
             MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
@@ -140,14 +160,14 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             source.result('2026-02-16')
 
     def test_coverage_and_single_snapshot(self):
-        cursor = FakeWeeklyCursor([[{'opened_on': '2026-02-16'}]] + [[] for _ in range(6)])
+        cursor = FakeWeeklyCursor([[{'opened_on': '2026-02-16'}]] + [[] for _ in range(10)])
         connection = FakeWeeklyConnection(cursor)
         source = MySqlWeeklySource(connection_factory=lambda: connection)
         result = source.result('2026-02-16')
         self.assertEqual(result['totals']['complaints'], 0)
         self.assertEqual(result['totals']['unknown_zone'], 0)
         self.assertTrue(connection.transaction['consistent_snapshot'])
-        self.assertEqual(len(cursor.executed), 7)
+        self.assertEqual(len(cursor.executed), 11)
         cursor = FakeWeeklyCursor([[]])
         with self.assertRaises(WeeklyNotFound):
             MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
