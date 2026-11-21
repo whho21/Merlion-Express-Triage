@@ -8,6 +8,7 @@ from backend.unstructured import ratecard
 
 from .public_holidays import HOLIDAY_SOURCE, is_public_holiday
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 CENT = Decimal('0.01')
 
 
@@ -42,6 +43,7 @@ def gather_rate(provider, evidence_service, identity):
         weight = _nonnegative(inputs['weight_kg'])
         raw = evidence_service._bytes(evidence_service.out_dir / 'rate_cards.jsonl')
         records = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        # [bound] rate artifact bounds keep the reviewed card set reviewable.
         if len(records) > 30 or any(not isinstance(record, dict) for record in records):
             raise ValueError('rate artifacts')
         cards = [record for record in records if record.get('status') in {'ok', 'found', 'partial'}
@@ -60,6 +62,7 @@ def gather_rate(provider, evidence_service, identity):
             raise ValueError('rate source')
         record = matching[0]
         versions = {'rate_cards.jsonl': hashlib.sha256(raw).hexdigest()}
+        # [integrity] the cited rate card must hash-match the published image.
         evidence_service._verify_source(citation['ref'], manifest, versions)
         if record.get('image_sha256') != versions[citation['ref']] or not citation['locator'].startswith('row:'):
             raise ValueError('rate source')
@@ -67,6 +70,7 @@ def gather_rate(provider, evidence_service, identity):
         gst_percent = _nonnegative(record['notes']['gst_pct'])
         if gst_percent > 100:
             raise ValueError('invalid GST')
+        # [guard] refuse cards that already include GST or nonsensical percentages (GST is added in code).
         if entry.get('gst_included') or record['notes'].get('gst_included') is not False:
             raise ValueError('rate already includes GST')
 
@@ -77,20 +81,24 @@ def gather_rate(provider, evidence_service, identity):
         facts = card['facts']
         facts.extend([('Price zone', entry['price_zone']), ('Weight band', entry['band']),
                       ('Standard base before GST', _currency(base))])
+        # [rule] client Q06: the April card applies retrospectively to all supplied orders.
         if entry['applied_retrospectively']:
             facts.append(('Rate authority', 'April card applied retrospectively per client Q06'))
 
         delivered_time = inputs.get('delivered_time')
+        # [tz] the MySQL delivery time is treated as Singapore wall time; offsets are rejected.
         if not isinstance(delivered_time, datetime) or delivered_time.tzinfo is not None:
             facts.append(('Public holiday and CBD check', 'Recorded Singapore delivery time unavailable'))
             return result
         result['citations'].append({'source_id': 'sql:deliveries', 'type': 'sql', 'ref': 'merlion_express.deliveries',
                                     'locator': 'system_version/order_id/latest', 'record_key': identity})
         day = delivered_time.date()
+        # [rule] rate card: no standard delivery on public holidays.
         holiday = is_public_holiday(day)
         if holiday is None:
             facts.append(('Public holiday check', 'Calendar does not cover this year'))
             return result
+        # [cite] the MOM public-holidays reference is the authority for the holiday gate.
         result['citations'].append({'source_id': 'calendar:mom-sg', 'type': 'document',
                                     'ref': HOLIDAY_SOURCE, 'locator': str(day.year), 'record_key': None})
         if holiday:
@@ -102,6 +110,7 @@ def gather_rate(provider, evidence_service, identity):
             facts.append(('CBD surcharge', 'Address classification unavailable'))
             return result
         surcharge = Decimal(0)
+        # [rule] client Q19: CBD ERP-hours surcharge applies by address, 07:30–19:00 only.
         if in_cbd and time(7, 30) <= delivered_time.time() <= time(19):
             surcharges = [row for row in record.get('surcharges', [])
                           if row.get('name', '').startswith('CBD ERP hours') and row.get('band') == entry['band']]
@@ -110,6 +119,7 @@ def gather_rate(provider, evidence_service, identity):
                 return result
             surcharge = _nonnegative(surcharges[0]['amount'])
             result['citations'].append(dict(citation, locator=f"row:CBD ERP hours/col:{entry['band']}"))
+        # [rule] fee = (standard base + CBD surcharge) × GST — decimal arithmetic, never floats.
         subtotal = base + surcharge
         gst = (subtotal * gst_percent / 100).quantize(CENT, rounding=ROUND_HALF_UP)
         delivery_fee = (subtotal + gst).quantize(CENT, rounding=ROUND_HALF_UP)
@@ -117,6 +127,7 @@ def gather_rate(provider, evidence_service, identity):
         facts.extend([('CBD surcharge', _currency(surcharge)), ('GST on delivery charge', _currency(gst)),
                       ('Calculated delivery charge including GST', _currency(delivery_fee))])
         expected_cod = inputs.get('expected_cod')
+        # [honest] a collected COD amount is required before any handling-charge calculation.
         if expected_cod is None or _nonnegative(expected_cod) > 0:
             facts.append(('COD handling', 'A collected amount is required to calculate the handling charge'))
         return result

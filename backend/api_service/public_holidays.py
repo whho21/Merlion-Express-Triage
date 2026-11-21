@@ -1,6 +1,7 @@
 """Singapore public holidays for the years covered by the capstone export."""
 from datetime import date
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 HOLIDAY_SOURCE = 'https://www.mom.gov.sg/employment-practices/public-holidays'
 
 # MOM's published dates include Polling Day 2025 and the announced
@@ -16,4 +17,5 @@ _HOLIDAYS = {
 def is_public_holiday(day: date) -> bool | None:
     """Return unknown when the reference does not cover the supplied year."""
     holidays = _HOLIDAYS.get(day.year)
+    # [honest] years outside the published MOM reference stay unknown, never assumed.
     return (day.month, day.day) in holidays if holidays is not None else None

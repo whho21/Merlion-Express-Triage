@@ -6,6 +6,7 @@ import urllib.request
 from pathlib import Path
 from backend.unstructured.llm import settings, read_dotenv
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 PHRASES = {
     'apology': ('The verified evidence supports an apology for the late delivery.',
                 'The recorded late delivery supports an apology.'),
@@ -29,6 +30,7 @@ def select_answer(outcome):
     key, base = config['api_key'], config['base_url']
     if not key or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', model):
         return fallback
+    # [guard] the model sees only an allowlisted outcome label and answers A or B.
     payload = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 12,
                           'messages': [{'role': 'system', 'content': 'Choose a wording style. Return exactly A or B.'},
                                        {'role': 'user', 'content': outcome}]}).encode()
@@ -37,9 +39,11 @@ def select_answer(outcome):
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             body = response.read(4097)
+        # [bound] oversized model output is discarded for the deterministic phrase.
         if len(body) > 4096:
             return fallback
         token = json.loads(body)['choices'][0]['message']['content']
         return phrases[1] if token == 'B' else fallback
+    # [guard] any model failure keeps the deterministic fallback phrase.
     except Exception:
         return fallback

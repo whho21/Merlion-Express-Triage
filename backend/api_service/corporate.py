@@ -13,6 +13,7 @@ from datetime import date
 
 from backend.unstructured.emails import CORPORATE_RE
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 ESCALATION_THRESHOLD = 3
 
 
@@ -36,6 +37,7 @@ def valid_history(history):
     """Accept only a structured provider answer with a non-negative count."""
     if not isinstance(history, dict) or history.get('status') not in ('found', 'not_found'):
         return False
+    # [honest] only the logged count is used; the email's own claim is never counted.
     count = history.get('count')
     if not isinstance(count, int) or isinstance(count, bool) or count < 0:
         return False
@@ -49,6 +51,7 @@ def apply_escalation(result, account, month, count, citation=None):
     Returns True when escalation applies. A recommendation becomes an approval
     case; without one, the limitation still tells the agent to escalate.
     """
+    # [rule] client Q16/Q17: three or more logged complaints in a calendar month → Head of CX.
     if count < ESCALATION_THRESHOLD:
         return False
     reason = (f'Corporate account {account} has {count} verified complaints in {month}; '

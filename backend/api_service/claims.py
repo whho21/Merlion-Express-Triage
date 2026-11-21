@@ -12,7 +12,9 @@ from datetime import date, timedelta
 from backend.unstructured import conflicts
 from backend.unstructured.emails import AMOUNT_EXTRA_RE, DAYS_AGO_RE, STATUS_CLAIM_RE
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 SAFE_KEYS = ('stay_block', 'pod_block', 'days_ago', 'amount_extra', 'status_claimed')
+# [rule] "I ordered 7 days ago" is approximate; only a clear disagreement is a warning.
 # "I ordered 7 days ago" is approximate; only a clear disagreement is a warning.
 ORDER_AGE_TOLERANCE_DAYS = 3
 
@@ -25,6 +27,7 @@ def safe_claims(text):
 
     Returns ({'stay_block': '357', 'days_ago': 7, ...}, {'stay_block': 'body:char:a-b', ...}).
     """
+    # [guard] the allowlist is the only thing that leaves the parser.
     claims, locators = conflicts.claims_from_email(text)
     claims, locators = dict(claims), dict(locators)
     for key, pattern, cast in (('days_ago', DAYS_AGO_RE, int),

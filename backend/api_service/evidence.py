@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from backend.unstructured import conflicts, emails, pod, policy, search, vector_index
 from .service import request_trace, session_trace
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 ROOT = Path(__file__).resolve().parents[2]
 CATEGORIES = {'late', 'wrong_address', 'missing_item', 'where_is_parcel',
               'cod_wrong', 'thrown_over_gate', 'corporate', 'compliment'}
@@ -38,6 +39,7 @@ class EvidenceService:
             return False
 
     @staticmethod
+    # [bound] artifact size caps (8 MB default, 25 MB for original sources).
     def _bytes(path, limit=8_000_000):
         with path.open('rb') as stream:
             raw = stream.read(limit + 1)
@@ -57,6 +59,7 @@ class EvidenceService:
 
     def _records(self, name):
         records = [json.loads(line) for line in self._bytes(self.out_dir / name).splitlines() if line.strip()]
+        # [bound] record-list bounds keep published artifacts reviewable.
         if len(records) > 1000 or any(not isinstance(record, dict) for record in records):
             raise ValueError('artifact records')
         return records
@@ -83,6 +86,7 @@ class EvidenceService:
         entries = [entry for entry in manifest.get('files', []) if entry.get('ref') == ref]
         if len(entries) != 1 or entries[0].get('status') == 'failed':
             raise ValueError('source manifest')
+        # [integrity] the cited source must hash-match the published manifest.
         digest = hashlib.sha256(self._bytes(path, limit=25_000_000)).hexdigest()
         if digest != entries[0].get('sha256'):
             raise ValueError('source changed')
@@ -98,6 +102,7 @@ class EvidenceService:
             return self._card('policy', 'not_found', 'No verified policy category has been selected.'), []
         manifest = self._manifest('manifest.json')
         self._records('policy_chunks.jsonl')  # Bound and validate artifacts before A reads them.
+        # [rule] Exact category path avoids the reviewed category-plus-unrelated-query bug.
         # Exact category path avoids the reviewed category-plus-unrelated-query bug.
         result = search.search_policy(category=category, out_dir=self.out_dir)
         if result['status'] == 'failed':
@@ -120,6 +125,7 @@ class EvidenceService:
                         and chunk.get('locator') == citation['locator']
                         and chunk.get('fields') == hit.get('fields')
                         and category in chunk.get('email_categories', [])]
+            # [integrity] the cited guide row must match the published chunk exactly.
             if len(verified) != 1:
                 raise ValueError('guide content')
             citations.append({'n': number + len(citations), 'source_id': citation['source_id'],
@@ -129,6 +135,7 @@ class EvidenceService:
                           'A cited Resolution Guide rule is available.',
                           citations=[entry['n'] for entry in citations])
         # Internal allowlisted signal only; never expose raw guide text.
+        # [rule] allowlisted signal: the guide's 2+ days refund rule (checked in code).
         card['_late_apology'] = (category == 'late' and len(hits) == 1 and
             hits[0].get('fields', {}).get('Resolution') == '< 2 days late: apology only. 2+ days late: refund delivery fee paid (rate card, incl. GST)' and
             hits[0].get('fields', {}).get('Check first') == 'Delivered date vs promised date' and
@@ -158,6 +165,7 @@ class EvidenceService:
         for field, label in [('delivered_at', 'Observed delivery time'), ('driver_code', 'Observed driver')]:
             observation = fields.get(field, {})
             value = observation.get('value')
+            # [guard] only high/medium-confidence observations are cited.
             if observation.get('confidence') not in ('high', 'medium') or not isinstance(value, str):
                 continue
             if field == 'delivered_at':
@@ -171,17 +179,20 @@ class EvidenceService:
                               'ref': record['image_ref'], 'locator': f'field:{field}',
                               'record_key': identity, 'label': label})
             facts.append([label, value])
+        # [honest] extraction flags surface as partial, never silently clean.
         status = 'partial' if result['status'] == 'partial' or record.get('flags') or not facts else 'found'
         summary = 'Cached POD observations are available; they do not establish recipient identity.'
         if record.get('flags'):
             summary += ' Extraction uncertainty or conflicting observations require review.'
         card = self._card('pod', status, summary, facts, [entry['n'] for entry in citations])
         # Internal allowlist signal only (like _late_apology); app.py pops it before persistence.
+        # [rule] internal POD-vs-order signal drives the Wrong-address rule (issue #46).
         card['_pod_checks'] = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()
                                if key in ('order', 'block', 'postal_code')}
         return card, citations, record
 
     def _emails(self, identity, number, versions, category=None):
+        # [guard] A number-only lookup cannot distinguish reused v1/v2 IDs. Require a
         # A number-only lookup cannot distinguish reused v1/v2 IDs. Require a
         # single, explicitly system-qualified order in the original source.
         records = self._records('emails.jsonl')
@@ -221,6 +232,7 @@ class EvidenceService:
             return self._card('emails', 'not_found', 'No explicitly system-qualified related email was verified.'), []
         # Rank only already-verified citations, using an allowlisted category and
         # the offline index. An absent/stale index leaves the exact order intact.
+        # [rule] semantic re-ranking applies only to verified citations when the local index exists.
         if category in CATEGORIES:
             try:
                 index = vector_index.load(self.out_dir)
@@ -261,6 +273,7 @@ class EvidenceService:
             log.info('request_id=%s session_id=%s tool=%s status=%s latency_ms=%d',
                      request_trace.get(), session_trace.get(), key, card['status'],
                      int((time.monotonic()-started)*1000))
+        # [rule] A's warnings (issue #46): the customer's claims vs the POD card vs the order record.
         # A's warnings (issue #46): the customer's claims vs the POD card vs the order record.
         if pod_record and claims:
             found = conflicts.find_conflicts(pod_record, claims, claim_locators=claim_locators, identity=identity)
@@ -274,6 +287,7 @@ class EvidenceService:
             except (OSError, ValueError):
                 changed = True
         bundle['source_versions'].update(before)
+        # [integrity] sources changed mid-request → fail the cards rather than mix versions.
         if changed:
             bundle['evidence'] = [self._card(key, 'failed', 'Sources changed during the request; retry after publication.')
                                   for key in ('pod', 'policy', 'emails')]

@@ -49,6 +49,7 @@ from zoneinfo import ZoneInfo
 from backend.unstructured.llm import read_dotenv
 from .service import order_references
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 REPORT_ZONE = ZoneInfo('Asia/Singapore')
 MAX_CANDIDATES = 50  # validate_source rejects more than 50; fail honestly instead.
 ORDER_COLUMNS = 'system_version, order_id, order_date, promised_date, status, customer_name, postal_code, delivery_address'
@@ -116,6 +117,7 @@ class MySqlProvider:
 
     def __init__(self, connection_factory=_connect, today=None):
         self._connection_factory = connection_factory
+        # [tz] "today" for eligibility is the Singapore calendar date.
         self._today = today or (lambda: datetime.now(REPORT_ZONE).date())
 
     def check_ready(self):
@@ -273,6 +275,7 @@ class MySqlProvider:
         with self._cursor() as cursor:
             cursor.execute(
                 """
+                # [bound] client Q04: the export carries only the latest attempt; earlier ones are unavailable.
                 SELECT delivered_time, outcome, was_late, remarks, driver_id
                 FROM deliveries
                 WHERE system_version = %s AND order_id = %s
@@ -447,6 +450,7 @@ class MySqlProvider:
             return None
         order_date, weight_kg, expected_cod, address, delivered_time = rows[0]
         zone = zone_from_address(address)
+        # [rule] client Q19: CBD means Raffles Place / Marina / Cecil Street / Shenton Way / Tanjong Pagar — by address.
         in_cbd = None
         if isinstance(address, str) and address.strip():
             normalized = ' '.join(address.upper().split())
@@ -497,6 +501,7 @@ class MySqlProvider:
         for row in rows:
             key = (row[0], int(row[1]))
             if key in seen:
+                # [integrity] Numbering restarted on the v2 migration; the composite pair is
                 # Numbering restarted on the v2 migration; the composite pair is
                 # unique in the supplied dump. A duplicate is a data defect.
                 raise SqlProviderError(f'duplicate order identity {key[0]}:{key[1]}')
@@ -505,9 +510,11 @@ class MySqlProvider:
 
     def _candidate(self, row):
         system_version, order_id, order_date, promised_date, status, customer_name, postal_code, address = row
+        # [guard] Reuse the reviewed town mapping; never return the source address.
         # Reuse the reviewed town mapping; never return the source address.
         from database.populate_clean_zones import zone_from_address
         identity = {'system_version': system_version, 'order_id': int(order_id)}
+        # [guard] Keep SQL values for verified order display; the API masks candidate postal codes.
         # Keep SQL values for verified order display; the API masks candidate postal codes.
         return {
             **identity,
@@ -530,6 +537,7 @@ class MySqlProvider:
         return {
             'status': status,
             'source_version': version or '',
+            # [tz] fresh lookups default to today in Singapore unless the API supplies the complaint date.
             'received_date': received_date or self._today().isoformat(),
             'candidates': candidates,
         }

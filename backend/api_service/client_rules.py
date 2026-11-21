@@ -1,29 +1,53 @@
-"""Verify client Q&A wording before citing a supported operational rule."""
+"""[cite] Verify client rule wording before citing a supported operational rule.
+
+The operational rules live in their own tracked workbook (`client_rules.xlsx`), separate from the
+clarifications log. A row is citable only when its ID and verbatim answer match the pinned values,
+its status is confirmed-answered, and the file is unchanged across the read. The file path is
+configuration (`CAPSTONE_CLIENT_RULES_PATH`), not a hard-coded documentation link.
+"""
 import hashlib
+import os
 from pathlib import Path
+
 from backend.unstructured.xlsx import XlsxError, read_workbook
 
 ROOT = Path(__file__).resolve().parents[2]
-REF = 'docs/00-Biz_Requirements/client_qa_v03_draft1.xlsx'
+DEFAULT_REF = 'backend/api_service/client_rules.xlsx'
+SHEET = 'Client Q&A'
+# [rule] Verbatim client answers the API executes, keyed by rule ID (never paraphrased).
 ANSWERS = {
-  15: "Refunds. We don't know what's inside a parcel. The customer has to show a receipt. The delivery fee they paid is the rate card price plus GST. A video counts as a photo.",
-  17: "Approvals and business customers. Yes, flag any refund over $50 that I haven't approved. We don't mark business customers in the log, so you'll only know it's one when the customer quotes their business account number. Count \"three complaints in a month\" by calendar month.",
-  18: 'Parcel still in transit after the promised date. Send it to my team to trace.',
-  30: '"Delivered" but the customer says it never came, and no proof of delivery. Send it to my team to trace straight away.',
+    'Q14': "Refunds. We don't know what's inside a parcel. The customer has to show a receipt. The delivery fee they paid is the rate card price plus GST. A video counts as a photo.",
+    'Q16': "Approvals and business customers. Yes, flag any refund over $50 that I haven't approved. We don't mark business customers in the log, so you'll only know it's one when the customer quotes their business account number. Count \"three complaints in a month\" by calendar month.",
+    'Q17': 'Parcel still in transit after the promised date. Send it to my team to trace.',
+    'Q29': '"Delivered" but the customer says it never came, and no proof of delivery. Send it to my team to trace straight away.',
 }
 
 
-def citation(row):
-    path = ROOT / REF
+def _rules_ref():
+    return os.environ.get('CAPSTONE_CLIENT_RULES_PATH', '').strip() or DEFAULT_REF
+
+
+def citation(rule):
+    """Return the citation for one client rule ID (e.g. 'Q17'), or None when the pinned wording no longer matches."""
+    rule = str(rule).strip()
+    if rule not in ANSWERS:
+        return None
+    ref = _rules_ref()
+    path = ROOT / ref
     try:
         before = hashlib.sha256(path.read_bytes()).hexdigest()
-        values = dict(read_workbook(path)['Client Q&A'])[row]
-        if values[0] != f'Q{row - 1}' or values[4] != ANSWERS[row]:
+        match = next(((number, values) for number, values in read_workbook(path)[SHEET]
+                      if len(values) > 4 and isinstance(values[0], str) and values[0].strip() == rule), None)
+        if match is None:
+            return None
+        number, values = match
+        # [integrity] the citation survives only with the exact pinned client answer and a confirmed status.
+        if values[3] != ANSWERS[rule] or values[4] != 'Client Answered':
             return None
         if hashlib.sha256(path.read_bytes()).hexdigest() != before:
             return None
     except (OSError, ValueError, KeyError, IndexError, XlsxError):
         return None
-    return {'source_id': f'client:Q{row - 1}', 'type': 'document', 'ref': REF,
-            'locator': f'sheet:Client Q&A|row:{row}', 'record_key': None,
-            'label': f'Client Q{row - 1}'}
+    return {'source_id': f'client:{rule}', 'type': 'document', 'ref': ref,
+            'locator': f'sheet:{SHEET}|row:{number}', 'record_key': None,
+            'label': f'Client {rule}'}
