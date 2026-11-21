@@ -147,6 +147,30 @@ class MySqlWeeklySource:
                 WHERE week_start = %s ORDER BY complaints DESC, driver_code
             """, (week_start,))
             driver_rows = cursor.fetchall()
+            # [rule] client contract (demo and eval fixtures): each driver carries the
+            # modal zone and category of their complaints in the week; unresolved
+            # attribution stays Unknown and is never hidden (client Q03/Q26/Q30).
+            # Same week bucket, compliment exclusion and Unknown derivation as the views.
+            cursor.execute("""
+                SELECT COALESCE(NULLIF(TRIM(d.driver_code), ''), 'Unknown') AS driver_code,
+                       COALESCE(NULLIF(TRIM(c.reporting_zone), ''), 'Unknown') AS zone,
+                       COUNT(*) AS complaints
+                FROM clean_cases c LEFT JOIN drivers d ON d.driver_id = c.driver_id
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                  AND LOWER(COALESCE(c.category, '')) NOT LIKE '%%compliment%%'
+                GROUP BY driver_code, zone
+            """, (week_start, week_start))
+            driver_zone_rows = cursor.fetchall()
+            cursor.execute("""
+                SELECT COALESCE(NULLIF(TRIM(d.driver_code), ''), 'Unknown') AS driver_code,
+                       COALESCE(NULLIF(TRIM(c.category), ''), 'unclassified') AS category,
+                       COUNT(*) AS complaints
+                FROM clean_cases c LEFT JOIN drivers d ON d.driver_id = c.driver_id
+                WHERE c.opened_on >= %s AND c.opened_on < DATE_ADD(%s, INTERVAL 7 DAY)
+                  AND LOWER(COALESCE(c.category, '')) NOT LIKE '%%compliment%%'
+                GROUP BY driver_code, category
+            """, (week_start, week_start))
+            driver_category_rows = cursor.fetchall()
 
         zone_complaints = sum(int(row['complaints']) for row in zone_rows)
         driver_complaints = sum(int(row['complaints']) for row in driver_rows)
@@ -155,6 +179,28 @@ class MySqlWeeklySource:
             raise WeeklyUnavailable(
                 'zone and driver weekly totals do not reconcile'
             )
+        # [integrity] the per-driver attribute rows must reconcile with the driver view.
+        driver_totals = {row['driver_code']: int(row['complaints']) for row in driver_rows}
+        for rows, label in ((driver_zone_rows, 'zone'), (driver_category_rows, 'category')):
+            totals = {}
+            for row in rows:
+                totals[row['driver_code']] = totals.get(row['driver_code'], 0) + int(row['complaints'])
+            if totals != driver_totals:
+                raise WeeklyUnavailable(f'per-driver {label} attributes do not reconcile')
+
+        def modal(rows, value_key):
+            """Highest-count value per driver; ties break alphabetically (deterministic)."""
+            best = {}
+            for row in rows:
+                driver, count = row['driver_code'], int(row['complaints'])
+                value = row[value_key]
+                current = best.get(driver)
+                if current is None or count > current[0] or (count == current[0] and value < current[1]):
+                    best[driver] = (count, value)
+            return {driver: value for driver, (_, value) in best.items()}
+
+        main_zones = modal(driver_zone_rows, 'zone')
+        top_categories = modal(driver_category_rows, 'category')
 
         by_zone = [
             {
@@ -167,6 +213,8 @@ class MySqlWeeklySource:
             {
                 'driver_code': row['driver_code'],
                 'complaints': int(row['complaints']),
+                'main_zone': main_zones.get(row['driver_code'], 'Unknown'),
+                'top_category': top_categories.get(row['driver_code'], 'unclassified'),
             }
             for row in driver_rows
         ]
