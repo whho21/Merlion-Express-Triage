@@ -211,12 +211,12 @@ always follow it, in this order:
 3. `populate_clean_identity.py` — client Q18: driver attribution from the
    latest delivery, not the hand-typed case-log `Driver` column.
 
-`database/rebuild_clean_cases.sh` runs the three steps together and prints the
+`scripts/rebuild_clean_cases.sh` runs the three steps together and prints the
 verification counts. Connection settings are read from `CAPSTONE_DB_*` in
 `.env` when no arguments are given; explicit arguments always win.
 
 ```bash
-database/rebuild_clean_cases.sh
+scripts/rebuild_clean_cases.sh
 ```
 
 Or with explicit connection settings:
@@ -224,7 +224,7 @@ Or with explicit connection settings:
 ```bash
 read -rs 'merlion_db_password?Local MySQL password: '
 printf '\n'
-database/rebuild_clean_cases.sh \
+scripts/rebuild_clean_cases.sh \
   --host 127.0.0.1 \
   --port 3306 \
   --user root \
