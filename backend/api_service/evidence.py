@@ -189,6 +189,15 @@ class EvidenceService:
             # [rule] client Q20: a readable slip amount is the collected record. This
             # internal signal is popped before persistence and feeds the COD rule.
             card['_cod_on_card'] = {'amount': float(cod_on_card['value']), 'confidence': cod_on_card['confidence']}
+        remarks = record.get('fields', {}).get('remarks') or {}
+        if isinstance(remarks.get('value'), str) and remarks.get('confidence') in ('high', 'medium'):
+            # [rule] client Q20: a readable slip remark is the record; the guide's
+            # sealed/opened and damage checks read it. Internal signal, popped before
+            # persistence — the free-text remark itself stays withheld (privacy).
+            text = remarks['value'].lower()
+            card['_pod_remark'] = {'sealed': bool(re.search(r'\bseal', text)),
+                                   'opened': bool(re.search(r'\bopen', text)),
+                                   'damage': bool(re.search(r'damag|broke|crush|torn|wet|soak', text))}
         # Internal allowlist signal only (like _late_apology); app.py pops it before persistence.
         # [rule] internal POD-vs-order signal drives the Wrong-address rule (issue #46).
         card['_pod_checks'] = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()

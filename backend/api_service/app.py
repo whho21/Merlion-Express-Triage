@@ -271,7 +271,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         try:
             bundle = calls.resolve(EvidenceCall(), '', timeout, tool='evidence')
             late_apology = any(card.pop('_late_apology', False) for card in bundle['evidence'])
-            pod_cod = None
+            pod_cod, pod_remark = None, None
             for card in bundle['evidence']:
                 checks = card.pop('_pod_checks', None)
                 if checks is not None:
@@ -279,6 +279,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 cod = card.pop('_cod_on_card', None)
                 if cod is not None:
                     pod_cod = cod
+                remark = card.pop('_pod_remark', None)
+                if remark is not None:
+                    pod_remark = remark
             result['evidence'] = bundle['evidence']
             result['citations'].extend(bundle['citations'])
             result['conflicts'] = bundle['conflicts']
@@ -311,6 +314,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         assess_trace(state)
         assess_wrong_address(state, pod_checks)
         assess_cod(state, rate, pod_cod)
+        assess_failed_delivery(state)
+        assess_missing_item(state, pod_remark)
+        assess_damaged(state, pod_remark)
         assess_claim_conflicts(state)
 
     # [cite] client Q&A rule citation — survives only when the pinned answer matches (client_rules).
@@ -536,6 +542,108 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             'rationale': (f'The guide checks the collected amount against the S${due:.2f} due on the order plus the '
                           f'handling fee ({pct:g}% of collected, minimum S${fee_min:g}), and never refunds the claimed '
                           'figure unverified. No slip is on file for this order, so the collected amount must be verified first.'),
+            'citations': citations}
+        result['abstention'] = None
+
+    def assess_failed_delivery(state):
+        """[rule] Resolution Guide 'Failed delivery': re-deliver. The export keeps only
+        the latest attempt (client Q04), so the attempt count is unavailable and the
+        S$3.00 re-attempt fee (3rd attempt onwards) is left for CS to confirm."""
+        result = state['result']
+        if result.get('recommendation') or result.get('referral'):
+            return
+        order = result.get('order')
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
+        if not order or not delivery or not delivery['citations']:
+            return
+        outcome = dict(delivery.get('facts') or {}).get('Recorded outcome')
+        if outcome not in {'FAILED', 'FAILED_ATTEMPT', 'ATTEMPTED'}:
+            return
+        result['recommendation'] = {'action': 'Re-deliver', 'amount_sgd': None,
+            'summary': 'Re-deliver the parcel. The export shows only the latest attempt, so CS confirms whether the S$3.00 re-attempt fee (3rd attempt onwards, rate card) applies.',
+            'rationale': "Resolution Guide 'Failed delivery': re-deliver. The delivery record shows a failed attempt; earlier attempts are not kept in the export (client Q04), so the attempt count cannot be checked here.",
+            'approval_required': False, 'approver': None,
+            'citations': list(dict.fromkeys(delivery['citations'] + order['citations']))}
+        result['abstention'] = None
+
+    def assess_missing_item(state, pod_remark):
+        """[rule] Resolution Guide 'Item missing': check the POD remark — box sealed
+        at POD → reject and refer to the merchant; box opened → investigate, goodwill
+        voucher up to S$20 (client Q20: a readable slip remark is the record)."""
+        result = state['result']
+        if state.get('category') != 'missing_item' or result.get('recommendation') or result.get('referral'):
+            return
+        order = result.get('order')
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        if not order or not guide or not guide['citations'] or not order['citations']:
+            return
+        claim_cite_n = len(result['citations']) + 1
+        result['citations'].append({'n': claim_cite_n, 'source_id': 'complaint:email', 'type': 'document',
+                                    'ref': 'complaint email (this request)', 'locator': 'body',
+                                    'record_key': None, 'label': "Customer's claim"})
+        citations = list(dict.fromkeys(guide['citations'] + [claim_cite_n] + order['citations']))
+        if pod_remark is None:
+            # [honest] client Q04: no readable slip for post-February orders — the
+            # sealed/opened check cannot run, so the guide's decision is referred.
+            result['referral'] = {'summary': 'Refer to CS: the guide decides this claim by the POD remark (box sealed or opened), but no readable slip is on file for this order.',
+                'rationale': 'Client Q04: post-February orders have no scan on file, so the sealed/opened check must be made by CS (the customer may be asked for their own photos).',
+                'citations': citations}
+            result['abstention'] = None
+            return
+        if pod_remark.get('sealed'):
+            result['recommendation'] = {'action': 'Reject', 'amount_sgd': None,
+                'summary': 'The POD slip shows the box sealed: reject the missing-item claim and refer the customer to the merchant.',
+                'rationale': "Resolution Guide 'Item missing': box sealed at POD → reject, refer to merchant (client Q20: the readable slip remark is the record).",
+                'approval_required': False, 'approver': None, 'citations': citations}
+        elif pod_remark.get('opened'):
+            result['recommendation'] = {'action': 'Compensate', 'amount_sgd': None,
+                'summary': 'The POD slip shows the box opened: investigate, then offer a goodwill voucher up to S$20 per the guide. The assistant does not set the voucher amount.',
+                'rationale': "Resolution Guide 'Item missing': box opened → investigate, goodwill voucher up to S$20 (client Q20: the readable slip remark is the record).",
+                'approval_required': False, 'approver': None, 'citations': citations}
+        else:
+            result['referral'] = {'summary': 'Refer to CS: the slip remark does not state whether the box was sealed or opened; the guide needs that check.',
+                'rationale': 'The readable slip remark supports neither branch of the Item missing rule, so CS decides.',
+                'citations': citations}
+        result['abstention'] = None
+
+    def assess_damaged(state, pod_remark):
+        """[rule] Resolution Guide 'Damaged / thrown parcel': check POD remarks and the
+        customer photo. Photos are never in the data (client Q11), so a slip-noted
+        damage takes the no-photo branch: goodwill voucher up to S$30."""
+        result = state['result']
+        if state.get('category') != 'thrown_over_gate' or result.get('recommendation') or result.get('referral'):
+            return
+        order = result.get('order')
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        if not order or not guide or not guide['citations'] or not order['citations']:
+            return
+        claim_cite_n = len(result['citations']) + 1
+        result['citations'].append({'n': claim_cite_n, 'source_id': 'complaint:email', 'type': 'document',
+                                    'ref': 'complaint email (this request)', 'locator': 'body',
+                                    'record_key': None, 'label': "Customer's claim"})
+        citations = list(dict.fromkeys(guide['citations'] + [claim_cite_n] + order['citations']))
+        if pod_remark is None:
+            # [honest] client Q04/Q11: no readable slip and no customer photo in the
+            # data — the damage check cannot run; CS asks the customer (Q11).
+            result['referral'] = {'summary': 'Refer to CS: the guide checks the POD remarks and any customer photo, but no readable slip is on file for this order.',
+                'rationale': 'Client Q04: post-February orders have no scan; client Q11: customer photos are requested by CS, so the damage check must be made there.',
+                'citations': citations}
+            result['abstention'] = None
+            return
+        if pod_remark.get('damage'):
+            result['recommendation'] = {'action': 'Compensate', 'amount_sgd': None,
+                'summary': 'The POD slip notes damage: offer a goodwill voucher up to S$30 per the guide (no customer photo is on file). The assistant does not set the voucher amount.',
+                'rationale': "Resolution Guide 'Damaged / thrown parcel': no customer photo → goodwill voucher up to S$30 (client Q20: the readable slip remark is the record; client Q11: photos are collected by CS).",
+                'approval_required': False, 'approver': None, 'citations': citations}
+            result['abstention'] = None
+            return
+        # [rule] issue #46: the slip contradicts the claim — shown, never resolved silently.
+        result['conflicts'].append({'field': 'parcel condition',
+            'values': [{'value': 'Damaged / thrown', 'source': 'Customer says', 'citation': claim_cite_n},
+                       {'value': 'No damage noted on the slip', 'source': 'Our records (POD slip)', 'citation': guide['citations'][0]}],
+            'note': "The readable slip does not note damage; per the guide the check needs a customer photo, which CS requests (client Q11)."})
+        result['referral'] = {'summary': 'Refer to CS: the slip does not note damage, but the customer claims it; CS requests the customer\'s photo and decides.',
+            'rationale': 'The guide checks POD remarks and the customer photo; with the slip clean and no photo on file, CS decides (client Q11/Q20).',
             'citations': citations}
         result['abstention'] = None
 
