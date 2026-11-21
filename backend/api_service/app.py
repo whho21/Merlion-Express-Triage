@@ -371,6 +371,9 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             if source:
                 result['referral'] = {'summary': 'Refer to customer service for a trace.',
                                       'citations': list(dict.fromkeys(order['citations'] + [source]))}
+                # [honest] a resolution was found, so the pending-resolution
+                # abstention must not stay behind it (issue #61).
+                result['abstention'] = None
 
     def assess_wrong_address(state, pod_checks):
         """Resolution Guide 'Wrong address': POD matches order → reject (issue #46).
