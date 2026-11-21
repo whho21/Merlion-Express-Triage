@@ -28,6 +28,7 @@ from .service import BoundedCalls, DependencyError, InvalidComplaintDate, Unavai
 from .store import SessionStore
 from .weekly import MySqlWeeklySource, UnavailableWeeklySource, WeeklyNotFound, WeeklyUnavailable, validate_week_start
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 log = logging.getLogger('merlion.api')
 if not log.hasHandlers():
     log.addHandler(logging.StreamHandler())
@@ -62,9 +63,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         session_trace.set(path_session if ID.fullmatch(path_session) else None)
         request.state.trace = {'session_id': session_trace.get()}
         response = await call_next(request)
+        # [trace] correlated request telemetry; queries, email text and answers are never logged.
         log.info('request_id=%s session_id=%s method=%s route=%s status=%s latency_ms=%d', request_trace.get(), request.state.trace['session_id'], request.method, getattr(request.scope.get('route'), 'path', 'unmatched'), response.status_code, int((time.monotonic()-started)*1000))
         return response
 
+    # [honest] HTTP errors carry safe messages only; never raw exceptions.
     def error(status, code, message, retryable=False):
         return JSONResponse(status_code=status, content={'request_id': new_id('req'), 'error': {'code': code, 'message': message, 'retryable': retryable}})
 
@@ -83,6 +86,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         return error(503, 'DEPENDENCY_UNAVAILABLE', 'Delivery records could not be checked. Please retry.', True)
 
     @app.exception_handler(Exception)
+    # [guard] unexpected failures return a safe 500; no stack or internals.
     async def unexpected(request, exc):
         return error(500, 'INTERNAL_ERROR', 'The request could not be completed.', True)
 
@@ -237,6 +241,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         rate_refs = []
         pod_checks = None
         email_claims = state.get('email_claims') or {}
+        # [rule] evidence + conflicts are gathered at question time from A's verified cached artifacts.
         class EvidenceCall:
             def resolve(self, _):
                 # A's block/cash warnings (issue #46): claims vs POD card vs order record.
@@ -268,6 +273,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 rate = calls.resolve(RateCall(), '', timeout, tool='rate')
                 card = rate['card']
                 for source in rate['citations']:
+                    # [cite] rate-card sources join the numbered citation list.
                     entry = dict(source, n=len(state['result']['citations']) + 1)
                     state['result']['citations'].append(entry)
                     card['citations'].append(entry['n'])
@@ -281,6 +287,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         assess_wrong_address(state, pod_checks)
         assess_claim_conflicts(state)
 
+    # [cite] client Q&A rule citation — survives only when the pinned answer matches (client_rules).
     def add_client_citation(result, row):
         source = client_citation(row)
         if not source:
@@ -310,12 +317,15 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         days = (delivered - promised).days
         if days < 0:
             return
+        # [rule] Resolution Guide: 2+ days late → refund delivery fee paid (rate card + GST).
         if days >= 2:
             if rate_fee is None or not rate_refs:
                 return
+            # [cite] client-answered rules are the approval authority.
             q14, q16 = add_client_citation(result, 15), add_client_citation(result, 17)
             if q14 is None or q16 is None:
                 return
+            # [rule] client Q16: refunds above S$50 need Head of CX approval.
             requires_approval = rate_fee > 50
             result['recommendation'] = {'action': 'Refund', 'amount_sgd': float(rate_fee),
                 'summary': 'Calculated delivery fee refund; verify payment before acting.',
@@ -326,6 +336,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 result['limitations'].append('Head of CX approval is required for a refund above S$50.')
             result['abstention'] = None
             return
+        # [rule] Resolution Guide: <2 days late → apology only.
         result['recommendation'] = {'action': 'Apology only', 'amount_sgd': None,
             'summary': 'Apologise for the late delivery.',
             'rationale': 'The recorded late delivery is less than two calendar days after the promised date.',
@@ -345,12 +356,14 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return
         status = candidate.get('status')
         row = None
+        # [rule] client Q17: still in transit past the promised date → CS trace.
         if status == 'IN_TRANSIT' and delivery and delivery['status'] == 'not_found':
             try:
                 if datetime.fromisoformat(state['received_date']).date() > datetime.fromisoformat(order['promised_date']).date():
                     row = 18
             except (ValueError, TypeError):
                 pass
+        # [rule] client Q18/Q29: delivered but never arrived with no POD → trace straight away.
         elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] == 'not_found':
             row = 30
         if row:
@@ -378,6 +391,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if not order or not guide or not pod or not (order['citations'] and guide['citations'] and pod['citations']):
             return
         matches = pod_checks or {}
+        # [rule] Resolution Guide 'Wrong address': recommend only when the POD matches the order.
         if matches.get('order') is not True or matches.get('block') is not True:
             return  # POD and order disagree: the block warning asks the agent to check by eye.
         result['recommendation'] = {'action': 'Reject', 'amount_sgd': None,
@@ -399,6 +413,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return
         if not isinstance(history, dict) or history.get('status') != 'found' or not history.get('cases'):
             return
+        # [cite] the client's logged handling is shown beside the rule, never silently preferred.
         case = history['cases'][0]
         cite = dict(case['citation'], n=len(result['citations']) + 1)
         result['citations'].append(cite)
@@ -436,6 +451,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             facts = dict(delivery['facts'])
             outcome = facts.get('Recorded outcome')
             delivered_at = facts.get('Recorded delivery time (timezone unverified)')
+            # [rule] issue #46: claim-vs-record conflict is shown, never resolved silently.
             if outcome == 'DELIVERED' and str(claimed_status).upper() == 'IN_TRANSIT':
                 when = (delivered_at or '')[:10]
                 cite = claim_cite(locators.get('status_claimed'))
@@ -449,6 +465,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
 
         days_ago = claims.get('days_ago')
         created = candidate.get('created') if candidate else None
+        # [rule] issue #46: stated order age vs the order record's date.
         if age_disagrees(created, base, days_ago) and order['citations'] and candidate:
             claimed = claimed_order_date(days_ago, base)
             cite = claim_cite(locators.get('days_ago'))
@@ -491,6 +508,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             entry = dict(history['citation'], n=len(result['citations']) + 1)
             result['citations'].append(entry)
             citation_n = entry['n']
+            # [cite] client Q16 authority for the escalation.
             rule_n = add_client_citation(result, 17)
         card = {'key': 'corporate', 'title': 'Corporate account',
                 'status': 'found' if count else 'not_found',
@@ -516,6 +534,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 'triage': bool(getattr(provider, 'available', False)),
                 'weekly': bool(getattr(weekly_source, 'available', False)),
                 'sessions': True,
+                # [honest] optional-feature flag; a configuration signal, not a live probe.
                 'semantic_retrieval': bool(local_index_available and local_index_available()),
             },
             'limitations': limitations,
@@ -531,6 +550,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
         state = initial(body.email_text, provider, timeout, calls, sid, body.email_date)
+        # [rule] customer non-receipt claim drives the client Q29 trace path.
         state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
@@ -539,6 +559,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             # Business identifiers are structured, not free text; keep only them.
             state['corporate_account'] = account
             state['complaint_month'] = month_of(state.get('effective_date') or state.get('received_date') or '')
+        # [guard] only structured claim values + locators are stored; the email text never is.
         claims, locators = safe_claims(body.email_text)
         if claims:
             state['email_claims'] = {'claims': claims, 'locators': locators}
@@ -627,6 +648,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 for field in ('zone', 'postal_code')
                 if state.get('candidate_hints_complete') or getattr(offered, field) is not None
             )
+            # [integrity] selection must still match the saved source snapshot and displayed hints.
             if batch != state['source_version'] or received != state['received_date'] or verified is None or hints_changed:
                 return error(409, 'SOURCE_CHANGED', 'The saved evidence can no longer be verified. Start a new complaint.')
             # Revalidated customer details remain separate from operational evidence.
@@ -650,12 +672,14 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             if result.recommendation is None and result.referral is None:
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         if body.message:
+            # [honest] unrecognised questions abstain instead of guessing.
             result.follow_up_answer = 'The question cannot be answered from the saved verified evidence.'
             if not body.selected_candidate:
                 for key, words in [('pod', r'\b(pod|proof of delivery|signature)\b'), ('policy', r'\b(policy|guide|rule)\b'), ('gps', r'\b(gps|location|tracking)\b'), ('rate', r'\b(rate|charge|pricing|price)\b'), ('delivery', r'\b(delivery record|delivery event)\b'), ('emails', r'\b(email|emails|correspondence)\b')]:
                     if re.search(words, body.message, re.I):
                         card = next((item for item in result.evidence if item.key == key), None)
                         if card:
+                            # [rule] answers come only from already-cited evidence cards.
                             result.follow_up_answer = card.summary
                         break
                 else:
@@ -675,6 +699,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                         try:
                             result.follow_up_answer = calls.resolve(AnswerCall(), '', timeout, tool='answer')
                         except DependencyError:
+                            # [guard] the model only selects reviewed phrasing; decisions stay in code.
                             result.follow_up_answer = PHRASES[outcome][0]
             if body.selected_candidate:
                 result.clarification = {'question': 'Does your question concern the selected order?', 'hint': 'The message was not interpreted because free text may contain conflicting instructions.'}
@@ -685,6 +710,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             add_evidence(state, body.selected_candidate.model_dump())
             assess_corporate(state)
         state['messages'].extend([{'role': 'user', 'text': '[Follow-up withheld]'}, {'role': 'assistant', 'text': 'Follow-up processed; see the saved result.'}])
+        # [integrity] compare-and-swap update; a concurrent turn is a 409, not a lost write.
         if not store.update(session_id, state):
             return error(409, 'SESSION_CONFLICT', 'The session changed. Please retry.')
         return state['result']
@@ -695,6 +721,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return {'weeks': weekly_source.weeks(), 'timezone': 'Asia/Singapore',
                     'synthetic': bool(getattr(weekly_source, 'synthetic', False))}
         except WeeklyUnavailable:
+            # [honest] unavailable weekly inputs stay an explicit 503; metrics stay null, never zeros.
             return error(503, 'DEPENDENCY_UNAVAILABLE', 'Weekly reporting is unavailable. Please retry.', retryable=True)
 
     @app.get('/api/weekly', response_model=WeeklyResult)

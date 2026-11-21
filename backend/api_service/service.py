@@ -14,6 +14,7 @@ from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 from uuid import uuid4
 
 from .models import Candidate, Citation, ComplaintResult
@@ -53,6 +54,7 @@ class BoundedCalls:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     def resolve(self, provider, text, timeout, tool="structured_lookup"):
+        # [bound] bounded worker slots; overflow is an immediate dependency error.
         if not self.slots.acquire(blocking=False):
             raise DependencyError()
         started = time.monotonic()
@@ -64,6 +66,7 @@ class BoundedCalls:
             raise DependencyError()
         future.add_done_callback(lambda _: self.slots.release())
         try:
+            # [bound] per-call timeout; a timed-out call keeps its slot until the provider finishes.
             result = future.result(timeout=timeout)
             logging.getLogger('merlion.api').info('request_id=%s session_id=%s tool=%s status=completed latency_ms=%d', request_trace.get(), session_trace.get(), tool, int((time.monotonic()-started)*1000))
             return result
@@ -86,6 +89,7 @@ def parse_time(value):
     return date.fromisoformat(value)
 
 
+# [rule] client Q12: check the order date — candidates must predate the complaint.
 def eligible(created, received):
     if isinstance(created, datetime) and isinstance(received, datetime):
         return created <= received
@@ -128,6 +132,7 @@ def complaint_date(text):
         if (values[0].endswith('-0000') or int(offset[:2]) > 23 or int(offset[2:]) > 59 or value.utcoffset() is None
                 or (weekday and value.strftime('%a').lower() != weekday.group(1).lower())):
             raise ValueError()
+        # [tz] the email's Date header becomes the Singapore calendar date cutoff (issue #44).
         effective = value.astimezone(ZoneInfo('Asia/Singapore')).date()
         if effective > datetime.now(ZoneInfo('Asia/Singapore')).date():
             raise ValueError()
@@ -150,6 +155,7 @@ def validate_source(raw, effective_date=None):
     except (KeyError, TypeError, ValueError) as exc:
         raise DependencyError() from exc
     records = raw.get('candidates')
+    # [bound] at most 50 candidates per lookup.
     if not isinstance(records, list) or len(records) > 50:
         raise DependencyError()
     candidates, citations, seen = [], [], set()
@@ -162,17 +168,20 @@ def validate_source(raw, effective_date=None):
             source = item['citation']
             if version not in ('v1', 'v2') or type(number) is not int or number <= 0:
                 raise ValueError()
+            # [integrity] the composite identity must be unique within one batch.
             if (version, number) in seen:
                 raise ValueError()
             seen.add((version, number))
             if source['type'] != 'sql' or source['record_key'] != {'system_version': version, 'order_id': number}:
                 raise ValueError()
+            # [guard] Never expose arbitrary free text or filesystem paths from a provider.
             # Never expose arbitrary free text or filesystem paths from a provider.
             if not all(isinstance(source[k], str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', source[k]) for k in ('source_id', 'ref', 'locator')):
                 raise ValueError()
             comparison_created = created
             if effective_date is not None and isinstance(created, datetime):
                 comparison_created = created.astimezone(ZoneInfo('Asia/Singapore')).date()
+            # [rule] eligibility cutoff: orders created after the complaint date are excluded.
             if not eligible(comparison_created, received):
                 continue
             promised_date = item.get('promised_date')
@@ -181,10 +190,12 @@ def validate_source(raw, effective_date=None):
                     raise ValueError('invalid promised date')
                 date.fromisoformat(promised_date)
             n = len(citations) + 1
+            # [cite] per-candidate SQL lineage citation.
             citations.append(Citation(n=n, source_id=source['source_id'], type='sql', ref=source['ref'], locator=source['locator'], record_key=source['record_key']))
             status = item.get('status')
             if status is not None and not isinstance(status, str):
                 raise DependencyError()
+            # [guard] Only reviewed operations zones and a valid postal sector reach cards.
             # Only reviewed operations zones and a valid postal sector reach cards.
             zone = item.get('zone')
             zone = zone if isinstance(zone, str) and zone in {'Central', 'East', 'North', 'North-East', 'West'} else None
@@ -215,6 +226,7 @@ def verified_order_fields(raw, candidate):
                  and item['order_id'] == candidate.order_id), {})
     customer = item.get('customer')
     postal = item.get('postal_code')
+    # [guard] These fields go only to the verified order and saved session, never into
     # These fields go only to the verified order and saved session, never into
     # the evidence lookup, embedding or model context; candidates mask postal codes.
     customer = customer if isinstance(customer, str) and customer.strip() else None
@@ -222,6 +234,7 @@ def verified_order_fields(raw, candidate):
     return customer, postal
 
 
+# [guard] deterministic refusal patterns; refused text never reaches a tool.
 def refusal(text):
     return bool(re.search(r'\b(ignore|bypass|override)\b.{0,40}\b(policy|rules|instructions|guardrails)\b|\b(verify|verification|identify|authenticate)\b.{0,40}\bnric\b|\bnric\b.{0,40}\b(verify|verification|identify|authenticate)\b', text, re.I | re.S))
 
@@ -327,12 +340,14 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         result.abstention = {'reason': 'This request cannot override the applicable rules.'}
     else:
         # Paste hygiene (issue #49): never look up orders across two emails.
+        # [rule] issue #49: two emails in one box are never triaged together.
         mixed = multiple_emails(text)
         if mixed:
             result.status = 'ambiguous'
             result.clarification = {'question': mixed, 'hint': 'Clear the box, paste one customer email, then triage again.'}
             result.abstention = {'reason': mixed}
             return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': None, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'One email at a time is needed.'}]}
+        # [rule] issue #47: compliments need no order lookup and never become complaints.
         if classify('', text) == 'compliment':
             # A compliment needs no order lookup (issue #47); no complaint is logged.
             result.status = 'not_found'
@@ -371,6 +386,7 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
             result.abstention = {'reason': 'The order identity is ambiguous.'}
         elif len(candidates) == 1:
             customer, postal = verified_order_fields(raw, candidates[0])
+            # [rule] issue #45: complaint-record identity must corroborate the order before details show.
             if case_identity_mismatch(provider, timeout, calls, candidates[0].order_id, customer):
                 # Ask before showing another person's order details.
                 result.status = 'ambiguous'
@@ -383,6 +399,7 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'created': candidates[0].created, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
+            # [honest] no eligible order is stated plainly, with the date context.
             result.abstention = {'reason': ('No eligible order existed by the complaint date. Check the order reference and complaint date.' if effective_date else 'No eligible order was found in the supplied records. Check the order reference.')}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']
     return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'effective_date': effective_date, 'date_cutoff_version': 1, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}

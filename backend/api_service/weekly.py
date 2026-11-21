@@ -24,6 +24,7 @@ import mysql.connector
 
 from .sql_provider import _config
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 WEEK_START_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
 
 
@@ -44,6 +45,7 @@ def validate_week_start(value) -> str:
     if not isinstance(value, str) or not WEEK_START_RE.fullmatch(value):
         raise ValueError('week_start must be YYYY-MM-DD')
     day = date.fromisoformat(value)
+    # [rule] client definitions: weeks are Monday–Sunday SGT by Date Opened.
     if day.weekday() != 0:
         raise ValueError('week_start must be a Monday')
     return value
@@ -61,6 +63,7 @@ class UnavailableWeeklySource:
     def weeks(self):
         if self.failed:
             raise WeeklyUnavailable('weekly reporting is unavailable')
+        # [honest] Catalog HTTP-04: an empty list is the honest no-available-weeks answer.
         # Catalog HTTP-04: an empty list is the honest no-available-weeks answer.
         return []
 
@@ -87,6 +90,7 @@ class MySqlWeeklySource:
         cursor = None
         try:
             connection = self._connection_factory()
+            # [integrity] one read-only consistent snapshot; totals must reconcile within it.
             connection.start_transaction(isolation_level='REPEATABLE READ', consistent_snapshot=True, readonly=True)
             cursor = connection.cursor(dictionary=True)
             yield cursor
@@ -146,6 +150,7 @@ class MySqlWeeklySource:
 
         zone_complaints = sum(int(row['complaints']) for row in zone_rows)
         driver_complaints = sum(int(row['complaints']) for row in driver_rows)
+        # [integrity] zone and driver totals must reconcile before anything is published.
         if zone_complaints != driver_complaints:
             raise WeeklyUnavailable(
                 'zone and driver weekly totals do not reconcile'
@@ -172,6 +177,7 @@ class MySqlWeeklySource:
                 'week_end': week_end.isoformat(),
                 'timezone': 'Asia/Singapore',
             },
+            # [rule] the counting definitions travel with the result so the page can show them.
             'definitions': [
                 ['Week', 'Monday-Sunday, Asia/Singapore, by Date Opened'],
                 ['Canonical complaint', 'Cases in the published clean case log; compliment categories excluded'],
@@ -183,6 +189,7 @@ class MySqlWeeklySource:
                 'complaints': zone_complaints,
                 'duplicates_merged': None,
                 'compliments_excluded': None,
+                # [honest] unknown attribution stays visible, never dropped or reassigned.
                 'unknown_zone': sum(int(row['complaints']) for row in zone_rows if row['reporting_zone'] == 'Unknown'),
                 'unknown_driver': sum(int(row['complaints']) for row in driver_rows if row['driver_code'] == 'Unknown'),
                 'refunds_sgd': None,
@@ -202,6 +209,7 @@ class MySqlWeeklySource:
             },
             'trend': [],
             'limitations': [
+                # [honest] limitations travel with the result.
                 'Canonical/deduplication and unresolved identity rules remain under review.',
                 'Category, resolution, refunds, approvals and guide gaps are not fully published.',
             ],

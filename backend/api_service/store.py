@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 class SessionStore:
     def __init__(self, path):
         self.path = str(path)
@@ -30,6 +31,7 @@ class SessionStore:
 
     def update(self, session_id, state):
         with closing(self.connect()) as db, db:
+            # [integrity] compare-and-swap: a concurrent turn gets 409, never a lost write.
             expected = state.pop('_stored')
             cursor = db.execute('UPDATE sessions SET state = ? WHERE id = ? AND state = ?', (json.dumps(state), session_id, expected))
             return cursor.rowcount == 1

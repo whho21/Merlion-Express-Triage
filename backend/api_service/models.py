@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -14,6 +15,7 @@ class Identity(StrictModel):
 
 
 class ComplaintRequest(StrictModel):
+    # [bound] complaint text limit (20,000 characters).
     email_text: str = Field(min_length=1, max_length=20000)
     session_id: str | None = None
     # The email client's Date header is preferred, but a user who pasted only
@@ -27,6 +29,7 @@ class ComplaintRequest(StrictModel):
             raise ValueError('blank')
         return value
 
+    # [rule] issue #45: an explicit email date must be a real, non-future cutoff.
     @field_validator('email_date')
     @classmethod
     def real_date(cls, value):
@@ -221,10 +224,12 @@ class ComplaintResult(BaseModel):
             if item is not None:
                 refs.extend(item.citations)
         refs.extend(value.citation for conflict in self.conflicts for value in conflict.values)
+        # [integrity] every referenced citation number must exist in the response.
         if not set(refs).issubset(numbers):
             raise ValueError('dangling citation')
         if self.status == 'failed' and self.error is None:
             raise ValueError('failed result requires error')
+        # [rule] ambiguous/refused/not-found can never carry a recommendation.
         if self.status in ('ambiguous', 'refused', 'not_found', 'failed') and self.recommendation is not None:
             raise ValueError('unsupported recommendation')
         return self
