@@ -322,7 +322,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             if rate_fee is None or not rate_refs:
                 return
             # [cite] client-answered rules are the approval authority.
-            q14, q16 = add_client_citation(result, 15), add_client_citation(result, 17)
+            q14, q16 = add_client_citation(result, 'Q14'), add_client_citation(result, 'Q16')
             if q14 is None or q16 is None:
                 return
             # [rule] client Q16: refunds above S$50 need Head of CX approval.
@@ -355,22 +355,22 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if not candidate or not order['citations']:
             return
         status = candidate.get('status')
-        row = None
+        rule = None
         # [rule] client Q17: still in transit past the promised date → CS trace.
         if status == 'IN_TRANSIT' and delivery and delivery['status'] == 'not_found':
             try:
                 if datetime.fromisoformat(state['received_date']).date() > datetime.fromisoformat(order['promised_date']).date():
-                    row = 18
+                    rule = 'Q17'
             except (ValueError, TypeError):
                 pass
         # [rule] client Q18/Q29: delivered but never arrived with no POD → trace straight away.
         elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] == 'not_found':
-            row = 30
-        if row:
-            rule = add_client_citation(result, row)
-            if rule:
+            rule = 'Q29'
+        if rule:
+            source = add_client_citation(result, rule)
+            if source:
                 result['referral'] = {'summary': 'Refer to customer service for a trace.',
-                                      'citations': list(dict.fromkeys(order['citations'] + [rule]))}
+                                      'citations': list(dict.fromkeys(order['citations'] + [source]))}
 
     def assess_wrong_address(state, pod_checks):
         """Resolution Guide 'Wrong address': POD matches order → reject (issue #46).
@@ -509,7 +509,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             result['citations'].append(entry)
             citation_n = entry['n']
             # [cite] client Q16 authority for the escalation.
-            rule_n = add_client_citation(result, 17)
+            rule_n = add_client_citation(result, 'Q16')
         card = {'key': 'corporate', 'title': 'Corporate account',
                 'status': 'found' if count else 'not_found',
                 'summary': (f'{count} logged complaint(s) for {account} in {month}.' if count else
