@@ -1,7 +1,7 @@
 {
   "owner": "Developer D (Jeffrey)",
   "about": "Customer-journey cases for the shared runner (E). Each case has API steps in C's step/expect schema (evals/complaint_api_http_cases.json) plus `ui` checks that a person or a browser test confirms on the React screen. Inputs are short synthetic complaint texts with order numbers that exist in the seeded instructor dump; no client email text is committed. Plan v0.5 §6: D contributes 3 cases.",
-  "status": "verified 18-19 Nov 2026 on Jeffrey's laptop (WSL): python -m scripts.run_api_demo --provider sql + npm --prefix frontend run dev:live; MySQL fingerprint orders-74167e6625448fd3. API steps are not yet in E's shared runner.",
+  "status": "verified 18-19 Nov 2026 on Jeffrey's laptop (WSL): python -m scripts.run_api_demo --provider sql + npm --prefix frontend run dev:live; MySQL fingerprint orders-74167e6625448fd3. API steps are not yet in E's shared runner. Re-verified 21 Nov 2026 on main 4b72072 (PR #57): D-J01, D-J02, D-J03 PASS; see docs/04-Testing_Evals/D_run_log_2026-11-21.md.",
   "schema": "same as evals/complaint_api_http_cases.json `schema`, plus `ui` (list of visible checks) and `overlaps` (C case IDs that assert the same API behaviour; D keeps the browser view)",
   "cases": [
     {
@@ -30,10 +30,10 @@
       ],
       "ui": [
         "Banner 'Needs your confirmation' with two candidate cards: V1 Order 20001 (created 2025-10-01) and V2 Order 20001 (created 2026-02-01), each with a numbered sql:orders source",
-        "Clicking 'It is this V2 order' shows 'Partly answered', Order V2-20001 and the POD card text 'No POD on file for this order in the supplied dataset.'",
+        "Clicking 'It is this V2 order' shows 'Partly answered', Order V2-20001 and the POD card text 'No POD on file for this order in the supplied dataset.'; since 21 Nov a separate 'Customer service referral' card ('Refer to customer service for a trace', client Q29) appears while `recommendation` stays null",
         "After a page reload, 'Resume last session' restores the same result with the 'recovered after restart' tag; the complaint box stays empty with the privacy note"
       ],
-      "note": "C-HTTP02-07 selects v1; this case selects v2 so the client's no-POD wording is seen in the browser."
+      "note": "C-HTTP02-07 selects v1; this case selects v2 so the client's no-POD wording is seen in the browser. Step 1 and 2 need an email date on or after 2026-02-01 (issue #45), otherwise V2 is not offered."
     },
     {
       "id": "D-J02",
