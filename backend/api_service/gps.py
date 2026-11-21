@@ -6,20 +6,26 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 ROOT = Path(__file__).resolve().parents[2]
 REF = 'data/team2_merlion_express_package/logs/gps_pings_sample.jsonl'
 REFS = (REF, 'data/logs/gps_pings_sample.jsonl')
 
 
 def lookup(driver_code, delivered_time=None, path=None):
+    # [rule] GPS is checked only for the verified order's driver.
+    # [honest] A missing driver or delivery time is a normal program branch, not a
+    # dependency failure: the card reports not_found ("Not on file"), while a real
+    # source or timeout failure keeps status 'failed'.
     if not isinstance(driver_code, str) or not re.fullmatch(r'DRV[0-9]+', driver_code):
-        return {'status': 'failed', 'summary': 'GPS could not be checked without a verified driver.', 'citations': []}
+        return {'status': 'not_found', 'summary': 'GPS could not be checked: the verified order has no driver on record.', 'citations': []}
     try:
         delivery = datetime.fromisoformat(delivered_time)
+        # [tz] MySQL delivered_time is assumed SGT wall time; tz-aware values are rejected.
         if delivery.tzinfo is not None:
             raise ValueError('unexpected offset')
     except (ValueError, TypeError):
-        return {'status': 'failed', 'summary': 'GPS time window could not be checked without a valid delivery time.', 'citations': []}
+        return {'status': 'not_found', 'summary': 'GPS could not be checked: no valid recorded delivery time for this order.', 'citations': []}
     ref = REF
     if path is None:
         ref = next((candidate for candidate in REFS if (ROOT / candidate).is_file()), REF)
@@ -42,8 +48,10 @@ def lookup(driver_code, delivered_time=None, path=None):
             if (type(ts) is not int or ts <= 0 or any(type(v) not in (int, float) or not math.isfinite(v) for v in (lat, lon, speed))
                     or not -90 <= lat <= 90 or not -180 <= lon <= 180 or speed < 0):
                 raise ValueError('invalid GPS record')
+            # [tz] Q09: team's conditional finding adds eight hours after UTC to SGT (total +16h from the raw epoch).
             # Q09: team's conditional finding adds eight hours after UTC to SGT.
             aligned = datetime.fromtimestamp(ts, timezone.utc).replace(tzinfo=None) + timedelta(hours=16)
+            # [bound] ±1h conditional window only; never a proximity or distance claim.
             if abs(aligned - delivery) <= timedelta(hours=1):
                 matches.append(number)
         if not matches:

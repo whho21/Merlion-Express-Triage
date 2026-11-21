@@ -19,6 +19,20 @@ def test_gps_conditional_window_and_missing_source(tmp_path):
     assert gps.lookup('DRV006', '2026-01-01T16:00:00', tmp_path / 'missing')['status'] == 'failed'
 
 
+def test_gps_without_driver_or_time_is_a_flow_branch_not_a_failure(tmp_path):
+    """No verified driver/time is an honest 'cannot check' branch, not a dependency failure."""
+    for driver, delivered, phrase in [
+        (None, '2026-01-01T19:00:00', 'no driver on record'),
+        ('DRV006', None, 'no valid recorded delivery time'),
+        ('DRV006', '2026-99-99T99:99:99', 'no valid recorded delivery time'),
+    ]:
+        result = gps.lookup(driver, delivered, path=tmp_path / 'unused')
+        assert result['status'] == 'not_found', (driver, delivered)
+        assert phrase in result['summary'] and result['citations'] == []
+    # A genuinely unavailable or invalid GPS source is still a failure.
+    assert gps.lookup('DRV006', '2026-01-01T16:00:00', path=tmp_path / 'missing')['status'] == 'failed'
+
+
 def test_delivery_citation_validation_and_snapshot(tmp_path):
     class DeliveryProvider(Provider):
         def delivery_history(self, version, number):
