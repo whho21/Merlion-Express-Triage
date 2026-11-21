@@ -17,6 +17,7 @@ SHEET = 'Client Q&A'
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 # [rule] Verbatim client answers the API executes, keyed by rule ID (never paraphrased).
 ANSWERS = {
+    'Q10': 'Cash on delivery. The amount in our system is what the driver should have collected. The slip is what the driver wrote down at the door. If they don\'t match, flag it so my team can check whether the customer was over- or under-charged.',
     'Q14': "Refunds. We don't know what's inside a parcel. The customer has to show a receipt. The delivery fee they paid is the rate card price plus GST. A video counts as a photo.",
     'Q16': "Approvals and business customers. Yes, flag any refund over $50 that I haven't approved. We don't mark business customers in the log, so you'll only know it's one when the customer quotes their business account number. Count \"three complaints in a month\" by calendar month.",
     'Q17': 'Parcel still in transit after the promised date. Send it to my team to trace.',

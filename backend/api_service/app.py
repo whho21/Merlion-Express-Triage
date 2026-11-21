@@ -7,6 +7,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from datetime import date, datetime
 
@@ -19,6 +20,7 @@ from .claims import age_disagrees, claimed_order_date, display_status, safe_clai
 from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
+from .rates import CENT
 from .answer import PHRASES, select_answer
 from .client_rules import citation as client_citation
 from . import gps
@@ -269,10 +271,14 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         try:
             bundle = calls.resolve(EvidenceCall(), '', timeout, tool='evidence')
             late_apology = any(card.pop('_late_apology', False) for card in bundle['evidence'])
+            pod_cod = None
             for card in bundle['evidence']:
                 checks = card.pop('_pod_checks', None)
                 if checks is not None:
                     pod_checks = checks
+                cod = card.pop('_cod_on_card', None)
+                if cod is not None:
+                    pod_cod = cod
             result['evidence'] = bundle['evidence']
             result['citations'].extend(bundle['citations'])
             result['conflicts'] = bundle['conflicts']
@@ -283,6 +289,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             late_apology = False
             state['result']['limitations'].append('Cached evidence could not be checked; no resolution can be recommended.')
         add_delivery(state, identity)
+        rate = None
         if hasattr(provider, 'rate_inputs'):
             class RateCall:
                 def resolve(self, _):
@@ -303,6 +310,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         assess_late(state, late_apology, rate_fee, rate_refs)
         assess_trace(state)
         assess_wrong_address(state, pod_checks)
+        assess_cod(state, rate, pod_cod)
         assess_claim_conflicts(state)
 
     # [cite] client Q&A rule citation — survives only when the pinned answer matches (client_rules).
@@ -453,6 +461,83 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                        {'value': case['resolution'], 'source': f"Client case log {case['case_no']}",
                         'citation': cite['n']}],
             'note': "The guide's rule and the client's logged handling disagree. Show both and let the agent decide; confirm with the client which to follow."})
+
+    def assess_cod(state, rate, pod_cod):
+        """[rule] Resolution Guide 'COD overcharge': check the collected amount against
+        the order's cod_amount plus the rate-card handling fee; refund only the verified
+        difference, never the claimed figure (client Q10/Q20)."""
+        result = state['result']
+        if state.get('category') != 'cod_wrong' or result.get('recommendation') or result.get('referral'):
+            return
+        order = result.get('order')
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        rate = rate if isinstance(rate, dict) else None
+        expected_cod = (rate or {}).get('expected_cod')
+        handling = (rate or {}).get('cod_handling') or {}
+        email_claims = state.get('email_claims') or {}
+        claims, locators = email_claims.get('claims') or {}, email_claims.get('locators') or {}
+        claimed = claims.get('amount_extra')
+        if not order or not guide or not guide['citations'] or not order['citations']:
+            return
+        if expected_cod is None or not handling.get('pct'):
+            # [honest] the rule needs the order's cod_amount and the card's handling
+            # fee; without them the claim stays unassessed, never auto-refunded.
+            result['limitations'].append('COD check needs the verified cod_amount and rate-card handling fee; not assessed.')
+            return
+        if not isinstance(claimed, (int, float)):
+            # [honest] no claimed collected figure to check against.
+            return
+        due = Decimal(str(expected_cod))
+        pct, fee_min = Decimal(str(handling['pct'])), Decimal(str(handling.get('min', '0')))
+        orders_cite = next((c['n'] for c in result['citations']
+                            if c.get('source_id') == 'sql:orders'
+                            and (c.get('record_key') or {}).get('order_id') == order['order_id']), None)
+        claim_cite_n = len(result['citations']) + 1
+        # [cite] the customer's claimed figure is itself cited, so the flag shows both sides.
+        result['citations'].append({'n': claim_cite_n, 'source_id': 'complaint:email', 'type': 'document',
+                                    'ref': 'complaint email (this request)',
+                                    'locator': locators.get('amount_extra') or 'body',
+                                    'record_key': None, 'label': "Customer's claim"})
+        q10 = add_client_citation(result, 'Q10')
+        if orders_cite:
+            # [rule] client Q10: collected vs cod_amount mismatches are flagged so CS
+            # can check whether the customer was over- or under-charged.
+            result['conflicts'].append({'field': 'cod amount',
+                'values': [{'value': f'S${claimed:g} extra collected', 'source': 'Customer says',
+                            'citation': claim_cite_n},
+                           {'value': f'S${due:.2f} due on the order', 'source': 'Our records (SQL orders)',
+                            'citation': orders_cite}],
+                'note': 'The collected amount is what the driver should have collected (client Q10); CS to check the difference.'})
+        citations = list(dict.fromkeys(guide['citations'] + [claim_cite_n]
+                                       + ([orders_cite] if orders_cite else []) + ([q10] if q10 else [])))
+        if pod_cod and isinstance(pod_cod.get('amount'), (int, float)):
+            # [rule] client Q20: a readable slip is the record — the collected amount
+            # is verified, so the guide's difference is computable.
+            collected = Decimal(str(pod_cod['amount']))
+            fee = max(collected * pct / 100, fee_min).quantize(CENT, rounding=ROUND_HALF_UP)
+            difference = (collected - due - fee).quantize(CENT, rounding=ROUND_HALF_UP)
+            if difference > 0:
+                over_50 = difference > 50
+                result['recommendation'] = {'action': 'Refund', 'amount_sgd': float(difference),
+                    'summary': 'Verified COD overcharge: refund the collected amount less the order cod_amount and the COD handling fee.',
+                    'rationale': 'The readable slip verifies the collected amount; the guide refunds the difference after the handling fee and never the claimed figure unverified.',
+                    'approval_required': over_50, 'approver': 'Head of CX' if over_50 else None,
+                    'citations': citations}
+                if over_50:
+                    result['limitations'].append('Head of CX approval is required for a refund above S$50.')
+                result['abstention'] = None
+            # [honest] a slip that shows no overcharge beyond the fee stays an
+            # unresolved flag (the conflict above), not a silent rejection.
+            return
+        # [rule] client Q04/Q10: no slip is on file for post-February orders, so the
+        # collected amount is unverifiable — refer to CS to verify it; never the
+        # claimed figure. Same referral shape as the Q17/Q29 trace paths.
+        result['referral'] = {'summary': "Refer to CS: verify the driver's collected amount, then refund only the verified difference after the COD handling fee.",
+            'rationale': (f'The guide checks the collected amount against the S${due:.2f} due on the order plus the '
+                          f'handling fee ({pct:g}% of collected, minimum S${fee_min:g}), and never refunds the claimed '
+                          'figure unverified. No slip is on file for this order, so the collected amount must be verified first.'),
+            'citations': citations}
+        result['abstention'] = None
 
     def assess_claim_conflicts(state):
         """The customer's status and order-age claims vs the verified records (issue #46 comment 2)."""

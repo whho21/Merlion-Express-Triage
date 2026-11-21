@@ -103,7 +103,6 @@ class EvidenceService:
         manifest = self._manifest('manifest.json')
         self._records('policy_chunks.jsonl')  # Bound and validate artifacts before A reads them.
         # [rule] Exact category path avoids the reviewed category-plus-unrelated-query bug.
-        # Exact category path avoids the reviewed category-plus-unrelated-query bug.
         result = search.search_policy(category=category, out_dir=self.out_dir)
         if result['status'] == 'failed':
             return self._card('policy', 'failed', 'Resolution Guide evidence is unavailable.'), []
@@ -185,6 +184,11 @@ class EvidenceService:
         if record.get('flags'):
             summary += ' Extraction uncertainty or conflicting observations require review.'
         card = self._card('pod', status, summary, facts, [entry['n'] for entry in citations])
+        cod_on_card = record.get('fields', {}).get('cod_on_card') or {}
+        if isinstance(cod_on_card.get('value'), (int, float)) and cod_on_card.get('confidence') in ('high', 'medium'):
+            # [rule] client Q20: a readable slip amount is the collected record. This
+            # internal signal is popped before persistence and feeds the COD rule.
+            card['_cod_on_card'] = {'amount': float(cod_on_card['value']), 'confidence': cod_on_card['confidence']}
         # Internal allowlist signal only (like _late_apology); app.py pops it before persistence.
         # [rule] internal POD-vs-order signal drives the Wrong-address rule (issue #46).
         card['_pod_checks'] = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()
