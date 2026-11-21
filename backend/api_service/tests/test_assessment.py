@@ -98,7 +98,12 @@ def test_trace_requires_verified_status_and_real_pod_absence(tmp_path):
         selected = client.post('/api/sessions/' + claimed['session_id'] + '/messages',
                                json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
         assert selected['referral']['citations']
+        # [rule] the deciding fields are stated on the referral (issue #61).
+        assert 'Q29' in selected['referral']['rationale']
         assert client.get('/api/sessions/' + claimed['session_id']).json()['referral'] == selected['referral']
+        # [honest] a referral is a resolution; the pending-resolution abstention
+        # must not sit behind it (issue #61).
+        assert selected['abstention'] is None
         evidence.pod_status = 'failed'
         failed = client.post('/api/complaints', json={'email_text': 'I never received order V1-12345'}).json()
         assert failed['referral'] is None

@@ -365,6 +365,7 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
             return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': None, 'received_date': None, 'effective_date': effective_date, 'date_cutoff_version': 1, 'order_references': {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'An order reference is needed.'}]}
         raw = calls.resolve(provider, text, timeout)
         batch, received, candidates, citations = validate_source(raw, effective_date)
+        matched = len(candidates)
         allowed = [(c, citations[c.citations[0]-1]) for c in candidates if c.system_version in refs.get(str(c.order_id), [])]
         candidates, citations = [], []
         for candidate, citation in allowed:
@@ -399,7 +400,18 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'created': candidates[0].created, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
-            # [honest] no eligible order is stated plainly, with the date context.
-            result.abstention = {'reason': ('No eligible order existed by the complaint date. Check the order reference and complaint date.' if effective_date else 'No eligible order was found in the supplied records. Check the order reference.')}
+            # [honest] the abstention states the actual cause instead of blaming
+            # the complaint date (issue #61): no record in the systems checked,
+            # records excluded by the complaint-date cutoff, or the order exists
+            # only in a system the complaint does not name (client Q12).
+            if not raw.get('candidates'):
+                reason = 'No order with this reference was found in the systems checked. Check the order reference and system version.'
+            elif not matched:
+                reason = ('No eligible order existed by the complaint date. Check the order reference and complaint date.'
+                          if effective_date else
+                          'No eligible order was found in the supplied records. Check the order reference.')
+            else:
+                reason = 'The order exists only in a system the complaint does not name. Check the order reference and system version.'
+            result.abstention = {'reason': reason}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']
     return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'effective_date': effective_date, 'date_cutoff_version': 1, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}

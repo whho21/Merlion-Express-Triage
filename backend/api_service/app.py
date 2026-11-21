@@ -13,8 +13,7 @@ from datetime import date, datetime
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-
+from fastapi.responses import FileResponse, JSONResponse
 from backend.unstructured.emails import classify
 from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
 from .corporate import account_in, apply_escalation, month_of, valid_history
@@ -369,8 +368,20 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if rule:
             source = add_client_citation(result, rule)
             if source:
-                result['referral'] = {'summary': 'Refer to customer service for a trace.',
+                # [rule] the deciding fields are stated, so agents can check the
+                # referral against the record (issue #61).
+                if rule == 'Q17':
+                    rationale = (f'Client rule Q17: the {order["system_version"].upper()} order is still '
+                                 f'IN_TRANSIT past its promised date ({order["promised_date"]}) and no delivery '
+                                 'record exists.')
+                else:
+                    rationale = ('Client rule Q29: the record shows the order DELIVERED, the customer says it '
+                                 'never arrived, and no proof of delivery is on file.')
+                result['referral'] = {'summary': 'Refer to customer service for a trace.', 'rationale': rationale,
                                       'citations': list(dict.fromkeys(order['citations'] + [source]))}
+                # [honest] a resolution was found, so the pending-resolution
+                # abstention must not stay behind it (issue #61).
+                result['abstention'] = None
 
     def assess_wrong_address(state, pod_checks):
         """Resolution Guide 'Wrong address': POD matches order → reject (issue #46).
@@ -581,6 +592,31 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         result = dict(state['result'], request_id=new_id('req'), recovered=True, messages=state['messages'])
         return result
 
+    # [guard] only an image the saved session actually cites can be opened, only
+    # from inside data/, and only with an image media type (issue #61 item 10:
+    # POD and rate-card photos must be openable from the UI).
+    IMAGE_MIME = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
+    image_root = Path(getattr(evidence_service, 'root', Path(__file__).resolve().parents[2]))
+
+    @app.get('/api/images/{image_ref:path}')
+    def image_file(image_ref: str, session_id: str = ''):
+        from pathlib import PurePosixPath
+        state = load(session_id)
+        if state is None:
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        cited = any(isinstance(citation, dict) and citation.get('type') == 'image' and citation.get('ref') == image_ref
+                    for citation in (state['result'].get('citations') or []))
+        logical = PurePosixPath(image_ref)
+        if (not cited or '\\' in image_ref or logical.is_absolute() or not logical.parts
+                or logical.parts[0] != 'data' or '..' in logical.parts
+                or logical.suffix.lower() not in IMAGE_MIME):
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        path = (image_root / logical).resolve()
+        if not path.is_relative_to((image_root / 'data').resolve()) or not path.is_file() \
+                or path.stat().st_size > 25_000_000:
+            return error(404, 'NOT_FOUND', 'The cited image is not available.')
+        return FileResponse(path, media_type=IMAGE_MIME[logical.suffix.lower()])
+
     @app.post('/api/sessions/{session_id}/messages', response_model=ComplaintResult)
     def message(session_id: str, body: MessageRequest):
         state = load(session_id)
@@ -669,6 +705,25 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             }
             result.status = 'partial'
             result.clarification = None
+            if needs_evidence:
+                # [cite] Sources keep only the selected order's SQL lineage; the
+                # other candidate's row is no longer cited once it is dropped
+                # (issue #61). Renumbering stays safe here because this runs
+                # before any delivery, POD or rate citations are appended.
+                keep = set(offered.citations)
+                renumber, pruned = {}, []
+                for citation in result.citations:
+                    if citation.n in keep:
+                        renumber[citation.n] = len(pruned) + 1
+                        citation.n = len(pruned) + 1
+                        pruned.append(citation)
+                result.citations = pruned
+                result.order['citations'] = [renumber[n] for n in offered.citations]
+                for candidate in result.candidates:
+                    # [cite] every stored reference follows the renumbered list.
+                    candidate.citations = ([renumber[n] for n in candidate.citations if n in renumber]
+                                           if candidate.system_version == selected.system_version
+                                           and candidate.order_id == selected.order_id else [])
             if result.recommendation is None and result.referral is None:
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         if body.message:

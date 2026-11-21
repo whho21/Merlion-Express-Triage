@@ -392,6 +392,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(selected.status_code, 200)
         self.assertEqual(selected.json()['order']['system_version'], 'v2')
         self.assertEqual(selected.json()['complaint']['category'], 'late')
+        # [cite] the dropped V1 candidate's row stays out of Sources (issue #61):
+        # exactly one orders-row citation remains, for the selected V2 order.
+        sources = selected.json()['citations']
+        rows = [c for c in sources if c['source_id'] == 'sql:orders']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['record_key'], {'system_version': 'v2', 'order_id': 12345})
+        self.assertEqual(rows[0]['n'], 1)
 
     def test_category_persists_when_reference_follows(self):
         response = self.post('My delivery is late').json()

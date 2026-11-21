@@ -31,14 +31,32 @@ CATEGORY_RULES = [
     ("wrong_address", re.compile(r"\bwrong (?:address|block)\b", re.I)),
     ("missing_item", re.compile(r"\bmissing\b", re.I)),
     ("where_is_parcel", re.compile(r"\bwhere is my (?:parcel|order)\b|\bIN_TRANSIT\b", re.I)),
+    # [rule] guide row 'parcel not received': the case log also phrases
+    # non-delivery as 'has not arrived', 'never came', 'did not receive' and
+    # 'delivery failed' (issue #61: orders 30561, 24952, 25939). Kept before
+    # cod_wrong/late so an explicit non-delivery claim is not outranked; the
+    # COD/late rules still win when they alone match.
+    ("where_is_parcel", re.compile(
+        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come)|did(?:n't| not) receive"
+        r"|not received|delivery failed|failed delivery|not delivered)\b", re.I)),
     ("cod_wrong", re.compile(r"\bCOD\b", re.I)),
     ("late", re.compile(r"\blate\b", re.I)),
     ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b", re.I | re.S)),
 ]
 CATEGORIES = [name for name, _ in CATEGORY_RULES] + ["unclassified"]
 
-# 5-digit order number, optional V1-/V2- prefix. Not part of a longer number, amount ($), unit (#) or code.
-ORDER_RE = re.compile(r"(?<![\w$#/.-])(?:(V[12])-)?(\d{5})(?!\d)", re.I)
+# [rule] client Q12: '#' and 'ORD' are agent typing styles, not system markers —
+# they identify the order like a bare number (both systems offered), while only
+# V1-/V2- names the system. Order numbers are written bare, #N, V1-N, v1 N and ORDN.
+# 5-digit order number, optional V1-/V2- prefix (hyphen or space), '#' or 'ORD'
+# prefix. Not part of a longer number or an amount ($). The prefix alternatives
+# carry their own lookbehind so the prefix is consumed as the reference rather
+# than left to block the number; unit numbers (#05-234) and phone/postal digits
+# still never match (too few digits after '#', blocked or oversized otherwise).
+ORDER_RE = re.compile(
+    r"(?:(?:(?<![\w$/.])(V[12])[-\s]|(?<![\w$/.])ORD\s*|(?<![\w$/.])#)|(?<![\w$#/.-]))(\d{5})(?!\d)",
+    re.I,
+)
 BLOCK_BEFORE_RE = re.compile(r"\b(?:blk|block)\s*$", re.I)
 DRIVER_RE = re.compile(r"\bDRV\d{3}\b")
 CORPORATE_RE = re.compile(r"\bMERL-C-\d{4}\b")

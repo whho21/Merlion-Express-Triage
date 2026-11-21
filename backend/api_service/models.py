@@ -142,6 +142,7 @@ class Reason(BaseModel):
 
 class Referral(BaseModel):
     summary: str
+    rationale: str | None = None
     citations: list[int]
 
 

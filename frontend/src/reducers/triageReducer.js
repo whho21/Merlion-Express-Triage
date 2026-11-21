@@ -34,6 +34,7 @@ export function triageReducer(state, action) {
       const assistantText =
         r.follow_up_answer ??
         r.recommendation?.summary ??
+        r.referral?.summary ??
         r.clarification?.question ??
         r.abstention?.reason ??
         `Status: ${r.status}`;
