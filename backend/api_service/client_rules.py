@@ -14,6 +14,7 @@ from backend.unstructured.xlsx import XlsxError, read_workbook
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REF = 'backend/api_service/client_rules.xlsx'
 SHEET = 'Client Q&A'
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 # [rule] Verbatim client answers the API executes, keyed by rule ID (never paraphrased).
 ANSWERS = {
     'Q14': "Refunds. We don't know what's inside a parcel. The customer has to show a receipt. The delivery fee they paid is the rate card price plus GST. A video counts as a photo.",
@@ -29,12 +30,16 @@ def _rules_ref():
 
 def citation(rule):
     """Return the citation for one client rule ID (e.g. 'Q17'), or None when the pinned wording no longer matches."""
+    # [honest] an unrecognised rule ID or any doubt about the workbook yields None:
+    # the caller drops the citation instead of citing an unverified client rule.
     rule = str(rule).strip()
     if rule not in ANSWERS:
         return None
     ref = _rules_ref()
     path = ROOT / ref
     try:
+        # [integrity] hash before and after the read: a workbook edited mid-read
+        # invalidates the citation.
         before = hashlib.sha256(path.read_bytes()).hexdigest()
         match = next(((number, values) for number, values in read_workbook(path)[SHEET]
                       if len(values) > 4 and isinstance(values[0], str) and values[0].strip() == rule), None)
@@ -48,6 +53,8 @@ def citation(rule):
             return None
     except (OSError, ValueError, KeyError, IndexError, XlsxError):
         return None
+    # [cite] the returned source_id/locator point at the exact workbook row, so any
+    # reviewer can open the pinned client answer behind a recommendation or referral.
     return {'source_id': f'client:{rule}', 'type': 'document', 'ref': ref,
             'locator': f'sheet:{SHEET}|row:{number}', 'record_key': None,
             'label': f'Client {rule}'}

@@ -33,6 +33,7 @@ class UnavailableProvider:
     available = False
 
     def resolve(self, text):
+        # [honest] an unconfigured provider raises; the API renders a 503, never fake data.
         raise RuntimeError("unavailable")
 
 
@@ -280,6 +281,8 @@ def case_identity_mismatch(provider, timeout, calls, order_id, customer):
     A mismatch never blocks the session; the caller asks the user to confirm the
     order number instead of silently showing another customer's details.
     """
+    # [guard] issue #45: names are compared inside the API and never returned,
+    # stored or logged; an unavailable case-log lookup never blocks triage.
     lookup = getattr(provider, 'case_customer', None)
     if lookup is None or not isinstance(customer, str) or not customer.strip():
         return False
@@ -309,6 +312,9 @@ def order_references(text):
     An unqualified occurrence permits both systems; repeated explicit references
     retain both rather than letting the first occurrence decide the hint.
     """
+    # [rule] client Q12: '#'/'ORD'/bare spellings name the order, not the system;
+    # a bare number offers both systems, an explicit V1-/V2- restricts the hint.
+    # [guard] unit numbers after blk/block never become order references.
     refs = {}
     for match in ORDER_RE.finditer(text):
         if BLOCK_BEFORE_RE.search(text[:match.start()]):
@@ -320,6 +326,8 @@ def order_references(text):
 
 
 def initial(text, provider, timeout, calls, session_id=None, effective_date=None):
+    # [guard] the email's own Date header and any supplied date must agree; the
+    # cutoff is always a real, non-future Singapore calendar date (issue #44).
     supplied_date = complaint_date(text)
     if effective_date and supplied_date and effective_date != supplied_date:
         raise InvalidComplaintDate()
@@ -332,10 +340,12 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         except ValueError as exc:
             raise InvalidComplaintDate() from exc
     session_id = session_id or new_id('sess')
+    # [trace] the session id lands in request-scoped telemetry before any tool runs.
     session_trace.set(session_id)
     result = ComplaintResult(request_id=new_id('req'), session_id=session_id, status='refused' if refusal(text) else 'not_found')
     batch, received = None, None
     if result.status == 'refused':
+        # [guard] deterministic refusal: the text never reaches any tool call.
         result.guardrail = {'code': 'POLICY_OVERRIDE_ATTEMPT', 'pii_masked': []}
         result.abstention = {'reason': 'This request cannot override the applicable rules.'}
     else:
@@ -373,9 +383,12 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
             candidate.citations = [citation.n]
             candidates.append(candidate)
             citations.append(citation)
-        # Public candidates contain only the validated candidate allowlist.
+        # [guard] only the validated candidate allowlist reaches public cards: each
+        # candidate renumbers to its own SQL lineage citation.
         result.candidates, result.citations = candidates, citations
         if len(candidates) > 1:
+            # [rule] client Q12: when both systems are offered, ask the customer —
+            # never guess the system from the reference spelling.
             result.status = 'ambiguous'
             numbers = sorted({str(c.order_id) for c in candidates})
             if len(numbers) > 1:
@@ -397,6 +410,8 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 candidates[0].evidence_for = 'The complaint record names a different customer; confirm the order number.'
             else:
                 result.status = 'partial'
+                # [guard] the verified order's display fields (customer, full postal)
+                # go only to the saved session, never into lookups or model context.
                 result.order = {'system_version': candidates[0].system_version, 'order_id': candidates[0].order_id, 'customer': customer, 'postal_code': postal, 'zone': None, 'driver_code': None, 'created': candidates[0].created, 'promised_date': candidates[0].promised_date, 'citations': candidates[0].citations}
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         else:
@@ -414,4 +429,6 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 reason = 'The order exists only in a system the complaint does not name. Check the order reference and system version.'
             result.abstention = {'reason': reason}
         result.limitations = ['Complaint text is withheld because free-text names cannot be reliably masked.', 'Delivery evidence and applicable policy have not been assessed.']
+    # [guard] the pasted complaint text is never echoed back: responses carry only
+    # structured results, and the transcript keeps a withheld placeholder instead.
     return {'result': ComplaintResult.model_validate(result.model_dump(warnings=False)).model_dump(), 'source_version': batch, 'received_date': received, 'effective_date': effective_date, 'date_cutoff_version': 1, 'candidate_hints_complete': True, 'order_references': refs if result.status != 'refused' else {}, 'messages': [{'role': 'user', 'text': '[Complaint withheld]'}, {'role': 'assistant', 'text': 'Complaint processed; see the saved result.'}]}
