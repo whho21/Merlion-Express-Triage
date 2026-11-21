@@ -12,8 +12,8 @@
 # and the script reads CAPSTONE_DB_* from .env (explicit arguments always win).
 #
 # Usage (from the repository root):
-#   database/rebuild_clean_cases.sh
-#   database/rebuild_clean_cases.sh --host 127.0.0.1 --user root --password ... --database merlion_express
+#   scripts/rebuild_clean_cases.sh
+#   scripts/rebuild_clean_cases.sh --host 127.0.0.1 --user root --password ... --database merlion_express
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

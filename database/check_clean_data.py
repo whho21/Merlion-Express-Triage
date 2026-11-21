@@ -125,9 +125,9 @@ def evaluate(checks):
 def hints(results):
     failed = {message.split(':')[0] for level, message in results if level == 'fail'}
     if 'clean cases without driver attribution' in failed:
-        yield 'Run database/populate_clean_identity.py (client Q18) — see database/rebuild_clean_cases.sh.'
+        yield 'Run database/populate_clean_identity.py (client Q18) — see scripts/rebuild_clean_cases.sh.'
     if 'clean cases without an order identity' in failed:
-        yield 'Run database/rebuild_clean_cases.sh to rebuild and re-apply enrichment.'
+        yield 'Run scripts/rebuild_clean_cases.sh to rebuild and re-apply enrichment.'
     if 'clean cases without a reporting zone' in failed:
         yield 'Run database/populate_clean_zones.py (client Q03/Q26).'
     if 'view_weekly_complaints_by_driver' in failed or 'view_weekly_complaints_by_zone' in failed:
