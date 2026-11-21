@@ -298,7 +298,7 @@ export default function WeeklyPage() {
               table={{
                 caption: 'Complaints by driver',
                 columns: ['Driver', 'Complaints', 'Main zone', 'Top category'],
-                rows: view.drivers.map((d) => [d.driver_code, d.complaints, d.main_zone, d.top_category]),
+                rows: view.drivers.map((d) => [d.driver_code, d.complaints, d.main_zone ?? '-', d.top_category ?? '-']),
               }}
             >
               {view.drivers.length === 0 && <EmptyChart />}
@@ -307,7 +307,7 @@ export default function WeeklyPage() {
                 items={view.drivers.map((d) => ({
                   label: d.driver_code,
                   value: d.complaints,
-                  sub: `${d.main_zone} · ${d.top_category}`,
+                  sub: `${d.main_zone ?? '-'} · ${d.top_category ?? '-'}`,
                   unknown: d.driver_code === 'Unknown',
                 }))}
               />

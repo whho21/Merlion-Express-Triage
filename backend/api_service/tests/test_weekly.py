@@ -62,6 +62,10 @@ class MySqlWeeklySourceTests(unittest.TestCase):
              {'reporting_zone': 'Unknown', 'complaints': 2}],
             [{'driver_code': 'DRV001', 'complaints': 4},
              {'driver_code': 'Unknown', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 4},
+             {'driver_code': 'Unknown', 'zone': 'Unknown', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 4},
+             {'driver_code': 'Unknown', 'category': 'cod_wrong', 'complaints': 1}],
         ])
         source = MySqlWeeklySource(
             connection_factory=lambda: FakeWeeklyConnection(cursor)
@@ -72,6 +76,36 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['totals']['unknown_driver'], 1)
         self.assertEqual(result['by_zone'][0]['zone'], 'Central')
         self.assertEqual(result['by_driver'][0]['driver_code'], 'DRV001')
+        # [rule] client contract: each driver carries modal zone and category.
+        self.assertEqual(result['by_driver'][0]['main_zone'], 'Central')
+        self.assertEqual(result['by_driver'][0]['top_category'], 'late')
+        self.assertEqual(result['by_driver'][1]['main_zone'], 'Unknown')
+        self.assertEqual(result['by_driver'][1]['top_category'], 'cod_wrong')
+
+    def test_modal_ties_break_alphabetically_and_mismatches_raise(self):
+        cursor = FakeWeeklyCursor([
+            [{'opened_on': '2026-02-16'}],
+            [{'reporting_zone': 'Central', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'zone': 'East', 'complaints': 1},
+             {'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 2}],
+        ])
+        result = MySqlWeeklySource(
+            connection_factory=lambda: FakeWeeklyConnection(cursor)
+        ).result('2026-02-16')
+        self.assertEqual(result['by_driver'][0]['main_zone'], 'Central')
+
+    def test_unreconciled_driver_attributes_raise(self):
+        cursor = FakeWeeklyCursor([
+            [{'opened_on': '2026-02-16'}],
+            [{'reporting_zone': 'Central', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 2}],
+        ])
+        with self.assertRaises(WeeklyUnavailable):
+            MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
 
     def test_mismatched_zone_and_driver_totals_raise(self):
         cursor = FakeWeeklyCursor([
@@ -86,14 +120,14 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             source.result('2026-02-16')
 
     def test_coverage_and_single_snapshot(self):
-        cursor = FakeWeeklyCursor([[{'opened_on': '2026-02-16'}], [], []])
+        cursor = FakeWeeklyCursor([[{'opened_on': '2026-02-16'}], [], [], [], [], []])
         connection = FakeWeeklyConnection(cursor)
         source = MySqlWeeklySource(connection_factory=lambda: connection)
         result = source.result('2026-02-16')
         self.assertEqual(result['totals']['complaints'], 0)
         self.assertEqual(result['totals']['unknown_zone'], 0)
         self.assertTrue(connection.transaction['consistent_snapshot'])
-        self.assertEqual(len(cursor.executed), 3)
+        self.assertEqual(len(cursor.executed), 5)
         cursor = FakeWeeklyCursor([[]])
         with self.assertRaises(WeeklyNotFound):
             MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor)).result('2026-02-16')
