@@ -257,6 +257,26 @@ known unknowns from the data quality report — they stay Unknown on purpose
 driver unresolved count is far higher, the delivery tables were not loaded
 before step 3.
 
+## Data health check
+
+`database/check_clean_data.py` is a read-only checker that validates the
+database connection and the counts that must not be null: the 505/500/505
+case-log contract, the source tables, driver attribution (client Q18), order
+identity, reporting zones (client Q03/Q26) and the weekly views' Unknown share.
+It fails with a fix hint when enrichment is missing — exactly the state a
+loader rerun without enrichment leaves behind.
+
+Standalone (settings from `CAPSTONE_DB_*` in `.env`, or pass the usual flags):
+
+```bash
+.venv/bin/python database/check_clean_data.py
+```
+
+`scripts/start.sh` runs the same check after the database starts
+(`scripts/start_services.py`): a failure stops live-mode startup with the
+hints, demo mode continues with a warning. Use `--skip-data-check` to bypass
+it. Exit codes: 0 healthy, 1 a count check failed, 2 could not connect.
+
 ## Verify using SQL
 
 ```bash
