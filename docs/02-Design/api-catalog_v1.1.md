@@ -12,7 +12,7 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 |---|---|
 | Browser → backend | Six JSON endpoint contracts under `/api`; one FastAPI + Pydantic + Uvicorn service with pinned runtime requirements. Six endpoints are implemented; the weekly pair runs behind an injectable weekly source whose default is unavailable until B's reviewed aggregates land. |
 | Backend → data services | Python function calls for identity, SQL/GPS, evidence retrieval, rates and policy. Internal tools are not additional browser endpoints. |
-| Complaint orchestration | FastAPI routes call explicit Python service functions and persist completed turns in SQLite. Build and verify the first cited flow with this approach. LangGraph is a deferred internal design option. See the [complaint workflow decision](architecture_overall.md#complaint-workflow-decision). |
+| Complaint orchestration | FastAPI routes call explicit Python service functions and persist completed turns in SQLite. Build and verify the first cited flow with this approach. LangGraph is a deferred internal design option. See the [complaint workflow decision](architecture_overall_v1.0.md#complaint-workflow-decision). |
 | Preparation | Separate commands for initial database creation/seeding, case transformation, image/text ingestion and index publication. HTTP requests never trigger dataset reloads or paid image extraction. |
 | Storage | MySQL operational/case tables and weekly views; four JSONL evidence files; GPS/reference files; optional semantic index; implemented local SQLite sessions. |
 | Deployment | Local assessed demo. Authentication is not implemented; session IDs identify conversations, not authenticated users. Public access and user-access controls require a separate design. |
@@ -296,7 +296,7 @@ Apply this per feature, preserve usable features when another fails, and clear o
 
 ## 9. Sources and handoff review
 
-Read with the [overall architecture](architecture_overall.md), [release draw.io design](merlion-express-technical-architecture_v1.drawio.svg), [frontend contract draft](frontend-ui-contract-draft.md), [technical contracts](contracts_2026-11-16.md), [database design](database-design_2026-11-16.md) and [hosting scope](hosting-options.md). Current function signatures were cross-checked against the frontend client and unstructured backend source.
+Read with the [overall architecture](architecture_overall_v1.0.md), [release draw.io design](merlion-express-technical-architecture_v1.1.drawio.svg), [frontend contract draft](frontend-ui-contract-draft.md), [technical contracts](contracts_2026-11-16.md), [database design](database-design_2026-11-16.md) and [hosting scope](hosting-options.md). Current function signatures were cross-checked against the frontend client and unstructured backend source.
 
 The 17 Nov guide/client-answer handoff supersedes the 16 Nov missing-guide, ambiguous 3/10 kg and unavailable pre-April-rate descriptions. The current release design supersedes the early instruction to move all POD/rate evidence into SQL; the API/mock handoff supersedes the global fixture-selection behaviour. Review findings remain fixes to implement, not claims that they have landed.
 

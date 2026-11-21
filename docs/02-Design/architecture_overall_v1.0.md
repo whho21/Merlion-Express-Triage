@@ -19,7 +19,7 @@ Preparation runs offline. Requests query the published data without repeating in
 | Models | Class-provided endpoint for vision and planned answer generation, with local embeddings for retrieval | Cached vision calls and offline embeddings are available. Answer generation remains pending. |
 | Sessions and telemetry | SQLite sessions and correlated request/tool logs | Saved state survives restart. Full model usage and spend consolidation remain pending. |
 
-Detailed release design: [editable SVG](./merlion-express-technical-architecture_v1.drawio.svg) · [draw.io source](./merlion-express-technical-architecture_v1.drawio).
+Detailed release design: [editable SVG](./merlion-express-technical-architecture_v1.1.drawio.svg) · [draw.io source](./merlion-express-technical-architecture_v1.1.drawio).
 
 ### Complaint workflow decision
 
