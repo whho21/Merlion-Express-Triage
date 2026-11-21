@@ -1,10 +1,12 @@
 # Case Log migration and raw loader
 
-This guide creates the proposed case-log tables and loads the 505 source rows
-from the workbook into `raw_case_log`.
+This guide creates the case-log tables in the existing `merlion_express`
+database, loads the 505 source rows from the workbook into `raw_case_log`, and
+rebuilds the cleaned and deduplicated case data.
 
-It does not populate `clean_cases` or `clean_case_members`. Those tables are
-for the later cleaned and deduplicated implementation.
+Complete [Create database and seed local MySQL data](createdb_seed_sql_data.md)
+first. The `merlion_express` database must already contain the `orders`,
+`deliveries` and `drivers` tables from the supplied SQL dump.
 
 Run all commands from the repository root.
 
@@ -32,27 +34,17 @@ If either package is missing:
 .venv/bin/python -m pip install openpyxl mysql-connector-python
 ```
 
-## Create a fresh scratch database
-
-This removes the existing `scratch_merlion` database. Use it only for testing.
-Do not use this command for `merlion_express`.
-
-```bash
-docker compose exec -T mysql mysql -uroot -pcapstone \
-  -e "DROP DATABASE IF EXISTS scratch_merlion; CREATE DATABASE scratch_merlion;"
-```
-
 ## Apply the migration
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pcapstone scratch_merlion \
+docker compose exec -T mysql mysql -uroot -pcapstone merlion_express \
   < database/case_log_migration.sql
 ```
 
 Verify the tables:
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pcapstone scratch_merlion \
+docker compose exec -T mysql mysql -uroot -pcapstone merlion_express \
   -e "SHOW TABLES;"
 ```
 
@@ -69,7 +61,7 @@ raw_case_log
 ```bash
 .venv/bin/python database/load_case_log.py \
   --workbook data/tabular/CS_case_log_Oct25-Jun26.xlsx \
-  --database scratch_merlion
+  --database merlion_express
 ```
 
 The loader prints the workbook SHA-256, the number of source rows processed,
@@ -80,7 +72,7 @@ For this workbook version, the expected source count is 505.
 ## Verify the load
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pcapstone scratch_merlion -e "
+docker compose exec -T mysql mysql -uroot -pcapstone merlion_express -e "
 SELECT COUNT(*) AS raw_rows FROM raw_case_log;
 SELECT COUNT(*) AS clean_cases FROM clean_cases;
 SELECT COUNT(*) AS memberships FROM clean_case_members;
@@ -98,7 +90,7 @@ memberships: 0
 Verify source row coverage:
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pcapstone scratch_merlion -e "
+docker compose exec -T mysql mysql -uroot -pcapstone merlion_express -e "
 SELECT MIN(\`row_number\`) AS first_row,
        MAX(\`row_number\`) AS last_row,
        COUNT(DISTINCT \`row_number\`) AS distinct_source_rows
@@ -115,32 +107,18 @@ Run the loader again:
 ```bash
 .venv/bin/python database/load_case_log.py \
   --workbook data/tabular/CS_case_log_Oct25-Jun26.xlsx \
-  --database scratch_merlion
+  --database merlion_express
 ```
 
 Then verify the count:
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pcapstone scratch_merlion \
+docker compose exec -T mysql mysql -uroot -pcapstone merlion_express \
   -e "SELECT COUNT(*) AS raw_rows FROM raw_case_log;"
 ```
 
 The count must remain 505. The workbook hash in the unique source key prevents
 a second copy of the same workbook/sheet/row.
-
-## Merge target
-
-After the PR is reviewed, the migration can be applied additively to
-`merlion_express`:
-
-```bash
-docker compose exec -T mysql mysql -uroot -pcapstone merlion_express \
-  < database/case_log_migration.sql
-```
-
-Only do this after John approves the migration and cleaning stage remains
-explicitly tracked as pending.
-
 
 ## Create Weekly view tables
 
