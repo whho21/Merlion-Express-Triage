@@ -672,6 +672,25 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             }
             result.status = 'partial'
             result.clarification = None
+            if needs_evidence:
+                # [cite] Sources keep only the selected order's SQL lineage; the
+                # other candidate's row is no longer cited once it is dropped
+                # (issue #61). Renumbering stays safe here because this runs
+                # before any delivery, POD or rate citations are appended.
+                keep = set(offered.citations)
+                renumber, pruned = {}, []
+                for citation in result.citations:
+                    if citation.n in keep:
+                        renumber[citation.n] = len(pruned) + 1
+                        citation.n = len(pruned) + 1
+                        pruned.append(citation)
+                result.citations = pruned
+                result.order['citations'] = [renumber[n] for n in offered.citations]
+                for candidate in result.candidates:
+                    # [cite] every stored reference follows the renumbered list.
+                    candidate.citations = ([renumber[n] for n in candidate.citations if n in renumber]
+                                           if candidate.system_version == selected.system_version
+                                           and candidate.order_id == selected.order_id else [])
             if result.recommendation is None and result.referral is None:
                 result.abstention = {'reason': 'The available records do not establish a supported resolution.'}
         if body.message:
