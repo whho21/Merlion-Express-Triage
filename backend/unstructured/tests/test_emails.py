@@ -69,6 +69,18 @@ class CategoryAndFieldTests(unittest.TestCase):
         self.assertEqual(parse("Parcel thrown over gate", "Driver THREW it over the gate. Order 20006.")["category"],
                          "thrown_over_gate")
 
+    # [rule] guide row 'parcel not received': the case log's non-delivery
+    # phrasings must not fall through to 'unclassified' (issue #61).
+    def test_case_log_non_delivery_phrasings_classify(self):
+        for text in ("Order has not arrived", "My parcel never came.",
+                     "Delivery failed... nobody called me to rearrange.",
+                     "It was marked delivered but I did not receive it."):
+            self.assertEqual(parse(text, text)["category"], "where_is_parcel", text)
+
+    def test_cod_and_late_still_win_over_their_own_phrasing(self):
+        self.assertEqual(parse("Hello", "wrong COD, nobody called me about it")["category"], "cod_wrong")
+        self.assertEqual(parse("Hello", "The parcel is very late")["category"], "late")
+
     def test_unknown_subject_falls_back_to_body_then_unclassified(self):
         self.assertEqual(parse("Hello", "My parcel is late. Order 20007.")["category"], "late")
         r = parse("Hello", "Just checking in. Order 20008.")
