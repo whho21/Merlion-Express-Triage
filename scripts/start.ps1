@@ -52,5 +52,15 @@ foreach ($Package in @('openpyxl', 'mysql.connector')) {
 }
 if ($Problems -ne 0) { exit 1 }
 
+# [honest] backend/unstructured/requirements.txt (faiss-cpu, numpy) is OPTIONAL:
+# without them semantic search degrades to the keyword fallback — a valid state,
+# so their absence warns instead of blocking startup.
+foreach ($Package in @('faiss', 'numpy')) {
+    & $ProjectPython -c "import $Package" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[!] $Package not installed — semantic retrieval disabled, search falls back to keyword ranking (optional: .venv\Scripts\python.exe -m pip install -r backend\unstructured\requirements.txt)"
+    }
+}
+
 & $ProjectPython (Join-Path $PSScriptRoot 'start_services.py') @args
 exit $LASTEXITCODE
