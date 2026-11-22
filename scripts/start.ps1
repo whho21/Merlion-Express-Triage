@@ -6,5 +6,51 @@ if (-not (Test-Path -LiteralPath $ProjectPython -PathType Leaf)) {
     Write-Host '[ ] Project Python environment missing. Follow backend/api_service/backend_API_setup.md.'
     exit 1
 }
+
+# Same .env consistency check as start.sh: every active key in .env.example must
+# also exist as an active line in .env (a commented-out key in either does not
+# count). Values may stay empty where allowed.
+$Example = Join-Path $ProjectDir '.env.example'
+$EnvFile = Join-Path $ProjectDir '.env'
+if (-not (Test-Path -LiteralPath $Example -PathType Leaf)) {
+    Write-Host '[ ] .env.example is missing from the project root.'
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
+    Write-Host '[ ] .env is missing. Copy .env.example to .env and fill it in (never commit .env).'
+    exit 1
+}
+$Problems = 0
+foreach ($Line in (Get-Content -LiteralPath $Example)) {
+    $Trimmed = $Line.Trim()
+    if ($Trimmed.Length -eq 0 -or $Trimmed.StartsWith('#')) { continue }
+    $Key = ($Trimmed -split '=', 2)[0].Trim()
+    if ($Key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
+        Write-Host "[ ] Unexpected key in .env.example: $Key"
+        $Problems = 1
+        continue
+    }
+    $Pattern = '^\s*' + [regex]::Escape($Key) + '='
+    if (-not (Select-String -LiteralPath $EnvFile -Pattern $Pattern -Quiet)) {
+        Write-Host "[ ] .env is missing the active key: $Key (present in .env.example)"
+        $Problems = 1
+    }
+}
+if ($Problems -ne 0) {
+    Write-Host '    Add the missing keys to .env (values may stay empty where allowed), then rerun.'
+    exit 1
+}
+
+# [bound] database/*.md guides (case_log_loader.md) require these packages in the
+# checkout's venv: openpyxl (workbook loaders) and mysql-connector-python (MySQL).
+foreach ($Package in @('openpyxl', 'mysql.connector')) {
+    & $ProjectPython -c "import $Package" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ ] Python package missing in .venv: $Package. Run: .venv\Scripts\python.exe -m pip install openpyxl mysql-connector-python"
+        $Problems = 1
+    }
+}
+if ($Problems -ne 0) { exit 1 }
+
 & $ProjectPython (Join-Path $PSScriptRoot 'start_services.py') @args
 exit $LASTEXITCODE
