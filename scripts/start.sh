@@ -42,4 +42,14 @@ if [[ ! -x "$PYTHON" ]]; then
   printf '[ ] Project Python environment missing. Follow backend/api_service/backend_API_setup.md.\n' >&2
   exit 1
 fi
+
+# [bound] database/*.md guides (case_log_loader.md) require these packages in the
+# checkout's venv: openpyxl (workbook loaders) and mysql-connector-python (MySQL).
+for package in openpyxl mysql.connector; do
+  if ! "$PYTHON" -c "import $package" 2>/dev/null; then
+    printf '[ ] Python package missing in .venv: %s. Run: .venv/bin/python -m pip install openpyxl mysql-connector-python\n' "$package" >&2
+    exit 1
+  fi
+done
+
 exec "$PYTHON" "$SCRIPT_DIR/start_services.py" "$@"
