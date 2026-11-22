@@ -5,7 +5,7 @@
 
 ## 1. Tech stack and executive summary
 
-The first release combines MySQL operational/case data with cited JSONL evidence and a local semantic index. A Python HTTP API serves complaint triage and SQL-based weekly reporting to React screens; order RAG combines exact tools, keyword/category search and semantic retrieval before applying code-based rules and generating a cited answer or abstention.
+The first release combines MySQL operational/case data with cited JSONL evidence and a local vector index. A Python HTTP API serves complaint triage and SQL-based weekly reporting to React screens; order RAG combines exact tools, keyword/category search and vector re-ranking (local TF-IDF char-gram embeddings; a language-model embedder remains optional) before applying code-based rules and generating a cited answer or abstention.
 
 Preparation runs offline. Requests query the published data without repeating ingestion or image extraction. The SQLite session store preserves completed turns across restarts. The assistant recommends actions only.
 
@@ -69,6 +69,8 @@ The fuller SQL design has **3 instructor + 17 application tables**; 14 applicati
 
 This diagram shows the target integrated flow. The HTTP service, order lookup, session store, file-backed retrieval, assessment and published weekly aggregates are implemented; answer phrasing is opt-in.
 
+### Mermaid diagram
+
 ```mermaid
 %%{init: {"flowchart": {"padding": 20, "nodeSpacing": 40, "rankSpacing": 55, "subGraphTitleMargin": {"top": 12, "bottom": 24}}}}%%
 flowchart LR
@@ -108,6 +110,10 @@ Solid arrows show request-time dependencies; dashed arrows show offline preparat
 **Answer:** combine cited text with exact SQL/POD/GPS/rate results; calculate charges and enforce guide limits in code. Send only the necessary masked context to the answer model, validate claim support and citations, then persist and return the result; missing/conflicting evidence stays explicit.
 
 Embeddings retrieve relevant text; SQL and code establish identities, joins and calculations. Evaluate hybrid retrieval against the lexical baseline before enabling it by default.
+
+### Design
+
+![System Design](./merlion-express-technical-architecture_v1.1.drawio.png)
 
 ## 5. Frontend screens and API calls
 

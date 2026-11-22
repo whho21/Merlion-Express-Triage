@@ -1,6 +1,6 @@
 # Frontend consumer contract — DRAFT (D → C)
 
-**Proposed by:** Jeffrey (D). **Reviewer:** John (C); Jenn (B) for the weekly section. **Status:** **HTTP-01–03/06 parts agreed by C 17 Nov 2026 (SGT); weekly (§3) stays proposed until B's definitions land.**
+**Proposed by:** Jeffrey (D). **Reviewer:** John (C); Jenn (B) for the weekly section. **Status:** ✅ Agreed and implemented — HTTP-01–03/06 frozen 17 Nov, weekly (§3) implemented live with B's confirmed definitions (issue #73, PR #75); §6.3's unimplemented proposals remain open below.
 **Date:** 17 Nov 2026 (SGT).
 
 `contracts_2026-11-16.md` says route paths and JSON schemas are C's decision. This file records **what the React UI currently expects**, so C can confirm, rename or reject fields. If C changes a name, only `frontend/src/api/client.js` (and the mock fixtures) need editing.
@@ -8,6 +8,8 @@
 All examples are synthetic.
 
 ## 1. Routes the UI calls (proposed)
+
+> ✅ Implemented: all six routes are implemented in `backend/api_service/app.py` and called by `frontend/src/api/client.js`; five have frontend call functions and health has no screen caller yet.
 
 | Purpose | Method + path | Body / query |
 |---|---|---|
@@ -21,6 +23,8 @@ All examples are synthetic.
 Errors: any non-2xx with body `{ "error": { "code": "DEPENDENCY_UNAVAILABLE", "message": "...", "retryable": true } }`. The UI shows **Retry** only when `retryable` is true.
 
 ## 2. Complaint / session response
+
+> ✅ Implemented as drafted, with the recorded §5 deltas: `evidence.status` also allows `ambiguous`, recovery adds `messages`, candidates resolve against live MySQL, and the §3.2 HTTP error mappings are implemented.
 
 ```json
 {
@@ -62,7 +66,7 @@ Rules the UI relies on:
 
 ## 3. Weekly response (B computes, C exposes)
 
-*17 Nov (late): HTTP-04/05 are implemented behind an injectable weekly source — production default unavailable (empty weeks, 503 with limitations), `evals/weekly_fixture.py` serves this shape for demo profiles. The definitions below are C's proposed defaults pending B's confirmation.*
+*17 Nov (late): HTTP-04/05 are implemented behind an injectable weekly source — production default unavailable (empty weeks, 503 with limitations), `evals/weekly_fixture.py` serves this shape for demo profiles. The definitions below are C's proposed defaults pending B's confirmation.* **22 Nov: ✅ implemented live — the weekly source reads B's MySQL views after a readiness check, with B's confirmed definitions (issue #73, PR #75), including `trend`, `by_category`/`by_resolution`, `zone_category` and money/approval metrics; `guide_gaps_to_check` is published alongside `guide_gaps` (Q31). The live source returns no numbered citations; the definitions list is the page's provenance.**
 
 ```json
 {
@@ -96,7 +100,7 @@ Zones are the five ops zones (North, North-East, East, Central, West) plus `Unkn
 
 Checked against the implemented source (`backend/api_service/`), not just the documents. HTTP-01/02/03 and health are **agreed and frozen as proposed**; see the [complaint/session handoff](../Archive/John_2026-11-17-complaint-session-api.md) and the [TOOL-05 handoff](../Archive/John_2026-11-17-tool05-sql-provider.md).
 
-1. **§4.1 — paths and status handling: accepted as-is.** `POST /api/complaints`, `POST /api/sessions/{session_id}/messages`, `GET /api/sessions/{session_id}` and `GET /api/health` are implemented exactly as drafted, including the `email_text` body field, the six-value `status` enum and `Error{code, message, retryable}`. HTTP status for transport errors plus body `status` for domain outcome is confirmed; `HTTP 200 + status: failed` is allowed and must enter the error flow honouring `error.retryable`. **Weekly paths (§1 rows for HTTP-04/05) remain proposed, not frozen**, until B's definitions land.
+1. **§4.1 — paths and status handling: accepted as-is.** `POST /api/complaints`, `POST /api/sessions/{session_id}/messages`, `GET /api/sessions/{session_id}` and `GET /api/health` are implemented exactly as drafted, including the `email_text` body field, the six-value `status` enum and `Error{code, message, retryable}`. HTTP status for transport errors plus body `status` for domain outcome is confirmed; `HTTP 200 + status: failed` is allowed and must enter the error flow honouring `error.retryable`. **Weekly paths (§1 rows for HTTP-04/05): ✅ frozen and live with B's confirmed definitions (22 Nov).**
 2. **§4.2 — display-ready evidence: accepted.** `evidence[].summary` and `facts: [label, value][]` arrive display-ready and are validated server-side before response; the UI never formats raw tool output. Known personal fields are withheld server-side; the UI does not unmask or re-mask (§2 rule 4 unchanged).
 3. **§4.3 — session ID in `localStorage`: accepted.** Recovery (`HTTP-03`) returns the identical saved result with a fresh `request_id` and `recovered: true`, verified against a real server stop/restart on 17 Nov. The browser keeps only the last session ID.
 
@@ -142,9 +146,8 @@ Deltas to record against the draft:
 - **Live data context:** candidates for HTTP-01/02 now resolve against live MySQL through C's TOOL-05 provider (11,499 shared v1/v2 order IDs make unqualified numbers ambiguous by design). Until D's per-feature demo/live profiles land, keep labelling per §7 of `api-catalog_v0.9.1.md` — demo profile may use fixtures; a configured live endpoint's responses must be labelled real.
 - **Error shape note:** body-level `error` is `null` on normal outcomes and non-null for `failed`; the catalog §3.2 HTTP mappings (422/404/409/503/504/500) are implemented.
 
-Weekly (§3): B's provisional counting contract is recorded in §5.4 above and remains pending
-implementation. C will expose HTTP-04/05 only after B publishes reconciled aggregates and
-John/C confirms the active source/run and response limitations. D will render the returned
+Weekly (§3): ✅ B's provisional counting contract above is implemented and applied live (confirmed 22 Nov);
+C exposes HTTP-04/05 over the MySQL views after a readiness check, and D renders the returned
 counts, unknowns and `not_checkable` states without recalculating them.
 
 ## 6. Client answers 19 Nov 2026 (SGT) — UI impact (D)
@@ -155,34 +158,34 @@ Source: the client's reply to batch 2 (Q09–Q33), sent to the team by email on 
 
 | Q | Client answer (summary) | UI rule | Status |
 |---|---|---|---|
-| Q10 | System amount = what should be collected; slip = what the driver wrote. Mismatch → flag for CS. | Show both amounts side by side in the conflicts card with their citations; no refund figure from either amount. | UI ready (conflicts card); needs a real API `conflicts` entry to verify |
-| Q11 | Go with the records, but tell the agent the customer says otherwise. Address changes and customer photos → CS team. | Show the record as the fact and the customer's claim as a labelled claim; show "refer to CS" when the claim cannot be checked. | Depends on what C returns in `complaint.claims`/`limitations` (not yet seen on a real response); referral needs §6.3 |
-| Q12 | Only a "V1"/"V2" prefix identifies the system; "#" and "ORD" do not. Check order date, name and phone; if still unclear, ask the customer. | Candidate cards show created date (and any masked fields the API returns); clarification copy says the agent should **confirm with the customer**, not guess. | Copy change in D's next code PR |
-| Q14 | Item value needs the customer's receipt; delivery fee = rate card + GST; a video counts as a photo. | Show "receipt required" as a missing-evidence limitation when the API returns it; no item value is inferred. | Rendered from API limitations |
-| Q16 | Flag any refund over $50 without approval; business customers known only by a quoted account number; count per calendar month. | Recommendation card shows the approval flag and approver when `approval_required` is true. | UI ready; verify when C ships TOOL-12/13 |
-| Q17, Q29 | Overdue in-transit parcels, and "delivered" with no POD where the customer says it never came → send to the CS team to trace straight away. | Show a "Refer to CS for trace" outcome with its reason; no Reject without POD. | **Gap:** not in the `recommendation.action` list — see §6.3 |
-| Q20 | A readable slip is right; a signature shows someone signed, not who. "Left outside" + signed → flag. | POD card keeps "signed ≠ recipient identity" wording; the flag appears as a conflict or limitation from the API. | UI ready; API wording verified on V1-20095 |
+| Q10 | System amount = what should be collected; slip = what the driver wrote. Mismatch → flag for CS. | Show both amounts side by side in the conflicts card with their citations; no refund figure from either amount. | ✅ Live `conflicts` implemented (issue #46); live-data UI verification still to record |
+| Q11 | Go with the records, but tell the agent the customer says otherwise. Address changes and customer photos → CS team. | Show the record as the fact and the customer's claim as a labelled claim; show "refer to CS" when the claim cannot be checked. | ✅ Implemented: record-vs-claim conflicts plus the live `referral` outcome (issue #61) |
+| Q12 | Only a "V1"/"V2" prefix identifies the system; "#" and "ORD" do not. Check order date, name and phone; if still unclear, ask the customer. | Candidate cards show created date (and any masked fields the API returns); clarification copy says the agent should **confirm with the customer**, not guess. | ✅ Done in PRs #64/#65 (candidate cards, days hint, change-order copy) |
+| Q14 | Item value needs the customer's receipt; delivery fee = rate card + GST; a video counts as a photo. | Show "receipt required" as a missing-evidence limitation when the API returns it; no item value is inferred. | ✅ Rendered from live `limitations` |
+| Q16 | Flag any refund over $50 without approval; business customers known only by a quoted account number; count per calendar month. | Recommendation card shows the approval flag and approver when `approval_required` is true. | ✅ Live (TOOL-12 assessment + approval flag) |
+| Q17, Q29 | Overdue in-transit parcels, and "delivered" with no POD where the customer says it never came → send to the CS team to trace straight away. | Show a "Refer to CS for trace" outcome with its reason; no Reject without POD. | ✅ Resolved as a live `referral` outcome with its reason (issue #61 item 4), not a new action value |
+| Q20 | A readable slip is right; a signature shows someone signed, not who. "Left outside" + signed → flag. | POD card keeps "signed ≠ recipient identity" wording; the flag appears as a conflict or limitation from the API. | ✅ Verified on live data (PRs #64–#66, 22 Nov test record) |
 | Q32 | Keep the customer's email unstored. | Recovery keeps the empty form and the privacy note. | ✅ Matches current UI (PR #19) |
-| Q33 | Link a repeat contact to the existing case when the customer quotes the case number or it is clearly the same complaint about the same order. | Show "linked to case …" when the API returns a link. | **Proposed** field — see §6.3 |
+| Q33 | Link a repeat contact to the existing case when the customer quotes the case number or it is clearly the same complaint about the same order. | Show "linked to case …" when the API returns a link. | 🚧 **Proposed** field still open — see §6.3 |
 
 ### 6.2 Weekly screen
 
 | Q | Client answer (summary) | UI rule | Status |
 |---|---|---|---|
-| Q21, Q28 | Count clearly identical complaints once; keep all rows visible. The three exact groups count as one each. | Show complaints and rows logged as separate figures, with duplicates merged. | UI ready (`rows_logged`, `complaints`, `duplicates_merged`) |
-| Q23, Q24 | Dates are day-first; include July, by date opened. | No UI change; B/C apply the rules. Definitions panel shows the text C returns. | Rendered from `definitions` |
-| Q26 | No zone from the address → use the agent's zone from the log and show that it came from the log; otherwise Unknown. | Mark log-derived zones (e.g. "from case log") next to the zone figures. | **Proposed** field — see §6.3 |
-| Q30 | Show both the number of complaints and complaints per 100 deliveries where totals exist. | Add a rate next to counts in the zone and driver views; "—" when the API returns null. | **Proposed** field — see §6.3; UI work for D |
-| Q31 | Show confirmed guide gaps, and the ones still to check as a separate number. | Two KPI tiles: confirmed gaps and to-check (B's `not_checkable` scope). | **Proposed** field — see §6.3; UI work for D |
+| Q21, Q28 | Count clearly identical complaints once; keep all rows visible. The three exact groups count as one each. | Show complaints and rows logged as separate figures, with duplicates merged. | ✅ Live (`rows_logged`, `complaints`, `duplicates_merged` — PR #74) |
+| Q23, Q24 | Dates are day-first; include July, by date opened. | No UI change; B/C apply the rules. Definitions panel shows the text C returns. | ✅ Live definitions from B's confirmed rules |
+| Q26 | No zone from the address → use the agent's zone from the log and show that it came from the log; otherwise Unknown. | Mark log-derived zones (e.g. "from case log") next to the zone figures. | 🚧 **Proposed** field still open — weekly uses case-log attribution where evidence is missing, but publishes no explicit provenance count |
+| Q30 | Show both the number of complaints and complaints per 100 deliveries where totals exist. | Add a rate next to counts in the zone and driver views; "—" when the API returns null. | 🚧 **Proposed** field still open — see §6.3; UI work for D |
+| Q31 | Show confirmed guide gaps, and the ones still to check as a separate number. | Two KPI tiles: confirmed gaps and to-check (B's `not_checkable` scope). | ✅ Implemented: `guide_gaps_to_check` published alongside `guide_gaps` (live + fixture) |
 
 ### 6.3 Proposed additions for C/B (not agreed)
 
-| Proposal | For | Purpose |
-|---|---|---|
-| `recommendation.action` value `Refer to CS` (descriptive only; no execution), with the reason in `rationale` | C | Q17, Q29 trace referrals; Q11 unverifiable claims |
-| Optional `linked_case: {case_no, reason}` on `ComplaintResult` | C | Q33 repeat contacts |
-| `by_zone[].per_100_deliveries` and `by_driver[].per_100_deliveries`, nullable | B/C | Q30 rates |
-| `totals.guide_gaps_confirmed` and `totals.guide_gaps_to_check`, nullable (replacing or alongside `guide_gaps`) | B/C | Q31 separate totals |
-| `totals.zone_from_log` (count), or `by_zone[].from_log` | B/C | Q26 provenance marker |
+| Proposal | For | Purpose | Status (22 Nov) |
+|---|---|---|---|
+| `recommendation.action` value `Refer to CS` (descriptive only; no execution), with the reason in `rationale` | C | Q17, Q29 trace referrals; Q11 unverifiable claims | ✅ Implemented as the `referral` outcome with reason instead of a new action value |
+| Optional `linked_case: {case_no, reason}` on `ComplaintResult` | C | Q33 repeat contacts | Open |
+| `by_zone[].per_100_deliveries` and `by_driver[].per_100_deliveries`, nullable | B/C | Q30 rates | Open |
+| `totals.guide_gaps_confirmed` and `totals.guide_gaps_to_check`, nullable (replacing or alongside `guide_gaps`) | B/C | Q31 separate totals | ✅ `guide_gaps_to_check` implemented alongside `guide_gaps` |
+| `totals.zone_from_log` (count), or `by_zone[].from_log` | B/C | Q26 provenance marker | Open |
 
 D renders whatever C publishes and does not recalculate counts, rates, gaps, dates or zones (§5.4).
