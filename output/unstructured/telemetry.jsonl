@@ -799,3 +799,42 @@
 {"ts": "2026-11-22T16:22:53+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
 {"ts": "2026-11-22T16:22:53+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
 {"ts": "2026-11-22T16:23:00+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 1, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "not_found", "hits": 0, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_policy", "status": "found", "hits": 1, "latency_ms": 0, "by_category": true, "retrieval": "category", "error": null}
+{"ts": "2026-11-22T16:34:17+00:00", "tool": "search_emails", "status": "found", "hits": 1, "latency_ms": 0, "filtered_by_order": true, "retrieval": "order_filter"}
