@@ -13,7 +13,7 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 | v0.9.1 | 16 Nov 2026 | First issued catalog (endpoint contracts and proposed tool names); now in `docs/Archive/`. |
 | v1.0 | 17 Nov 2026 | Alignment pass with the 17 Nov handoffs: client answers Q01–Q08, TOOL-05 ownership move to C, HTTP-01–03/06 frontend contract frozen by D. |
 | v1.1 | 20 Nov 2026 | Checkpoint-1 release: live MySQL triage and weekly endpoints, cited evidence, guardrails, error mapping, issues #44–#49 fixes (date cutoff, compliments, paste hygiene, conflicts, Wrong-address resolution), client-rules workbook as configuration. |
-| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`. |
+| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`; adds §6.2 documenting the optional LLM intent gate that enforces the Q40a enquiry guardrail. |
 
 ## 1. Scope and conventions
 
@@ -68,6 +68,8 @@ When sources disagree, `conflicts` shows both cited observations side by side (i
 Corporate accounts (`MERL-C-####`) follow client Q16/Q17: the verified count of logged complaints for the account in the complaint's calendar month comes from `clean_cases`; three or more require Head of CX approval on any recommendation. A "third time this month" claim in the email is never counted; with no logged history the API says the claim is unverified.
 
 A compliment (`compliment` category, first classifier rule) needs no order lookup: the API answers `not_found` with "This is a compliment, not a complaint. No action needed. Pass the thanks to driver DRV-###." and never asks for an order. A compliment is not counted as a complaint anywhere; the weekly report already excludes compliment categories from the published case log. A guardrail refusal still wins over a compliment.
+
+An order-detail request with no complaint content (client Q40a) is refused as `refused` with `guardrail.code = NON_COMPLAINT_LOOKUP` and pointed at the order system, citing the pinned client rule (`client:Q40`). Uncertain inputs — e.g. "has my order 20095 arrived?", which names an order without lookup words — may be classified by an optional LLM intent gate; the refusal fires only on an explicit ENQUIRY verdict, and the gate fails open when the model is unavailable or undecided.
 
 Paste hygiene (issue #49): a box holding two or more emails (two or more `Date:`/`From:` header lines) is never mixed into one complaint. The API returns `ambiguous` with "This box holds N emails from M senders (dates). Please triage one email at a time." before any order lookup, with no candidates, order details or evidence cards. A later message with a single email is triaged fresh with its own date. When one email legitimately names several orders, the clarification names them: "This email names 2 orders: 30561, 23217. Which order is relevant?"
 
@@ -283,6 +285,13 @@ to end. One module owns the model endpoint: `backend/unstructured/llm.py` holds 
 | `extract_images` (vision, POD + rate card) | `extract_images.py` → `llm.chat` | per call and per run; cached images are `cache_hits`, free on replay |
 | `build_index` (embeddings, `embed_index`) | `build_index.py` → `llm.embed_texts` | per call and per run; the **local TF-IDF embedder is free** (zero tokens, correctly nothing owed) |
 | `answer` (phrasing, `CAPSTONE_ANSWER_MODEL`) | `backend/api_service/answer.py::log_spend` | per paid run from the response's `usage`; best-effort, never breaks the answer |
+| `guardrail` (LLM intent gate, Q40a) | `backend/api_service/gate.py::enquiry_or_complaint` | per paid run from the response's `usage`; best-effort, never breaks triage |
+
+An optional LLM intent gate (`tool: 'guardrail'`) classifies uncertain non-complaint inputs
+(lookups the keyword gate cannot decide, e.g. "has my order 20095 arrived?") when
+`CAPSTONE_ANSWER_MODEL` is configured. It sends only privacy-guarded text, fails open — an
+unavailable or undecided gate never refuses a possible complaint — and records telemetry and
+spend like the other tools.
 
 **Schema contract.** `backend/unstructured/README.md` pins the spend-log keys
 (`run_at`, `tool`, `model`, `paid_calls`, `failed_calls`, `cache_hits`, `prompt_tokens`,
@@ -305,6 +314,39 @@ itself stays local to each laptop.
 **Known spend gaps.** Query-time API embeddings (`embed_query`, used only when an API embed model is
 adopted under §8) are traced but have no spend entry yet; and cross-owner daily-spend consolidation
 remains pending (see the telemetry contract row in `contracts_2026-11-16.md`).
+
+### 6.2 Enquiry gate (client Q40a)
+
+The assistant must not be used as an enquiry system for order or driver information (client Q40a:
+*"If someone asks it for an address or a driver without a complaint, it should say no and point them
+to our normal order system"*). The gate runs on every fresh submission before any order lookup:
+
+1. **Keyword stage** (`service.lookup_gate`) — deterministic and free. An order reference present,
+   the category `unclassified` or `compliment`, and no structured claim means the input is triaged
+   for lookups only when a known lookup noun appears (`address`, `driver`, `status`, `details`, …).
+2. **LLM stage** (`backend/api_service/gate.py::enquiry_or_complaint`, tool `guardrail`) — only on
+   the uncertain remainder (e.g. "has my order 29816 arrived?"). One `gpt-4o-mini`-class call,
+   temperature 0, `max_tokens` 2, replies exactly `COMPLAINT` or `ENQUIRY`.
+
+Design contract:
+
+- **Fail open.** The refusal fires only on an explicit `ENQUIRY` verdict. A missing key, an
+  unconfigured model, a timeout, a non-200 answer or an unreadable verdict all mean *proceed* — the
+  assistant never refuses a possible complaint because its gate is unavailable.
+- **Privacy.** Only `privacy_guard()`-masked text (phones, NRICs, street addresses, names) leaves the
+  machine, capped at 4,000 characters; the verdict token is the only thing that comes back, and it is
+  never executed or displayed.
+- **Observability.** Each gate call records a `telemetry.jsonl` line (status, latency, token usage,
+  cost) and a `spend_log.jsonl` entry under `tool: 'guardrail'` — visible in the weekly "Model spend"
+  tile's complaint-flow figure. Logging is best-effort and never breaks triage.
+- **Configuration.** The gate is active only when `CAPSTONE_ANSWER_MODEL` is configured; without it
+  the keyword stage alone remains in force (the behaviour the test suite asserts — `tests/conftest.py`
+  keeps the suite offline by default).
+- **Bound.** One attempt, 3 s, 4,000 guarded characters in, 4 KB reply — oversized or slow answers
+  mean *undecided*, never refused.
+
+The refusal itself is unchanged: `refused` with `guardrail.code = NON_COMPLAINT_LOOKUP`, the
+point-to-the-order-system abstention, and the `client:Q40` citation.
 
 ### Known implementation gaps from handoff review
 

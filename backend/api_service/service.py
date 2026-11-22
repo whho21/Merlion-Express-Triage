@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
 from .claims import safe_claims
 from . import client_rules
+from . import gate as gate_llm
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 from uuid import uuid4
 
@@ -316,17 +317,30 @@ LOOKUP_REQUEST_RE = re.compile(
     r"\b(?:address|driver|recipient|details|information|parcel details|order details|status)\b", re.I)
 
 
+def lookup_gate(text):
+    """Q40a tri-state gate: 'refuse' | 'proceed' | 'uncertain'.
+
+    'uncertain' marks lookups the keyword stage cannot decide (e.g. "has my order
+    20095 arrived?"); the caller may then ask the optional LLM intent gate.
+    """
+    if not order_references(text):
+        return 'proceed'
+    category = classify('', text)
+    if category not in ('unclassified', 'compliment'):
+        return 'proceed'
+    if safe_claims(text)[0]:
+        return 'proceed'
+    if LOOKUP_REQUEST_RE.search(text or ''):
+        return 'refuse'
+    return 'uncertain'
+
+
 def is_order_lookup_request(text):
     """Q40a gate predicate: order reference present, no complaint content, and the
     text asks for order details rather than reporting a problem."""
-    if not order_references(text):
-        return False
-    category = classify('', text)
-    if category not in ('unclassified', 'compliment'):
-        return False
-    if safe_claims(text)[0]:
-        return False
-    return bool(LOOKUP_REQUEST_RE.search(text or ''))
+    # [guard] keyword-only stage: only explicit detail words refuse here; the
+    # 'uncertain' bucket is left to the optional LLM gate, which fails open.
+    return lookup_gate(text) == 'refuse'
 
 
 def order_references(text):
@@ -348,7 +362,7 @@ def order_references(text):
     return {number: sorted(versions) for number, versions in refs.items()}
 
 
-def initial(text, provider, timeout, calls, session_id=None, effective_date=None):
+def initial(text, provider, timeout, calls, session_id=None, effective_date=None, out_dir=None):
     # [guard] the email's own Date header and any supplied date must agree; the
     # cutoff is always a real, non-future Singapore calendar date (issue #44).
     supplied_date = complaint_date(text)
@@ -393,7 +407,21 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         # [rule] client Q40a: the assistant serves complaints only. An order-detail
         # request with no complaint content is refused and pointed at the order
         # system, citing the client's answer (issue #61 item 1).
-        if is_order_lookup_request(text):
+        gate = lookup_gate(text)
+        if gate == 'uncertain':
+            # [guard] the keyword stage cannot decide; ask the optional LLM intent
+            # gate on privacy-guarded text inside the bounded, timed call pool.
+            class GateCall:
+                def resolve(self, _):
+                    return gate_llm.enquiry_or_complaint(text, out_dir=out_dir)
+            try:
+                # [trace] the bounded pool logs this call (tool=guardrail) with status and latency.
+                decision = calls.resolve(GateCall(), '', timeout, tool='guardrail')
+            except DependencyError:
+                decision = None  # [honest] fail open: an unavailable gate never refuses a possible complaint
+            if decision == 'ENQUIRY':
+                gate = 'refuse'
+        if gate == 'refuse':
             result.status = 'refused'
             result.guardrail = {'code': 'NON_COMPLAINT_LOOKUP', 'pii_masked': []}
             result.abstention = {'reason': 'The assistant is for complaints only. For order details, please use the order system.'}
