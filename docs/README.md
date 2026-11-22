@@ -40,6 +40,7 @@ docs/
 | [API catalog](02-Design/api-catalog.md) | `02-Design/` | Release HTTP endpoints, Python tools, payloads, failures, source rules and implementation status. |
 | [Technical contracts](02-Design/contracts.md) | `02-Design/` | Document agreed interfaces and data contracts. |
 | [Handoff template](03-Handoffs/Name_YYYY-MM-DD-topic.md) | `03-Handoffs/` | Record handoff scope, remaining work and next steps. |
+| [John → B/E: evals golden-set gaps](03-Handoffs/John_2026-11-22-evals-golden-set-gaps.md) | `03-Handoffs/` | 🚧 Open — B's six cases, weekly/dependency cases and E's ≥20-case consolidation before the 24 Nov rehearsal. |
 | [John → Jeffrey: API/mock profiles](Archive/John_2026-11-17-Jeffrey-api-mock-profiles.md) | `Archive/` | ✅ Implemented by D in PR #19 (18 Nov) — per-feature source selection, npm profiles and both retry fixes. |
 | [Data quality report](04-Testing_Evals/data_quality_report.md) | `04-Testing_Evals/` | Report data quality findings and handling. |
 | [Checkpoints](05-Reviews/CHECKPOINTS.md) | `05-Reviews/` | Track checkpoint requirements and milestones. |
