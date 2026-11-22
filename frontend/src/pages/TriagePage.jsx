@@ -41,8 +41,12 @@ export default function TriagePage() {
   // Issue #60: true once the agent picks a candidate, so the result can offer
   // "Choose a different order". Cleared on every new submit or reset.
   const [pickedOrder, setPickedOrder] = useState(false);
+  // Session opened from "Resume": its own email date is not kept (client Q32), so the
+  // date typed for a new draft must not drive its days-before and closest hints.
+  const [resumedId, setResumedId] = useState(null);
   const hasHeader = hasEmailDateHeader(state.emailText);
-  const effectiveEmailDate = hasHeader ? emailDateFromText(state.emailText) : state.emailDate;
+  const isResumed = Boolean(state.result?.recovered) || (Boolean(resumedId) && state.result?.session_id === resumedId);
+  const effectiveEmailDate = isResumed ? '' : hasHeader ? emailDateFromText(state.emailText) : state.emailDate;
   // Only offered while the email text is still on screen (not after a recovery).
   const canChangeOrder = pickedOrder && Boolean(state.result?.order) && Boolean(state.emailText?.trim());
 
@@ -87,7 +91,10 @@ export default function TriagePage() {
                       type="button"
                       className="btn"
                       style={{ width: '100%', justifyContent: 'flex-start', marginBottom: 'var(--space-1)' }}
-                      onClick={() => actions.recover(s.id)}
+                      onClick={() => {
+                        setResumedId(s.id);
+                        actions.recover(s.id);
+                      }}
                       disabled={busy}
                     >
                       {s.order ?? 'No order yet'} · {STATUS_TEXT[s.status] ?? s.status} · {whenText(s.at)}
@@ -98,7 +105,10 @@ export default function TriagePage() {
             </details>
           ) : (
             canRecover && (
-              <button type="button" className="btn" onClick={() => actions.recover()} disabled={busy}>
+              <button type="button" className="btn" onClick={() => {
+                setResumedId(readRememberedSession());
+                actions.recover();
+              }} disabled={busy}>
                 Resume last session
               </button>
             )
