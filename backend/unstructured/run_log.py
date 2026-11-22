@@ -73,8 +73,9 @@ APP_READS = ["pod_records.jsonl", "image_manifest.json", "policy_chunks.jsonl", 
 
 # The only words the page may copy from a log: the labels A's code writes. Taken from the code where it has a
 # constant, so a version bump needs no change here. A label that is not listed is shown as "other".
+# "answer" = the API's answer phrasing (backend/api_service/answer.py, 22 Nov), which writes to the same spend log.
 KNOWN_TOOLS = frozenset({"extract_images", "build_index", "pod_extract", "ratecard_extract", "embed_index",
-                         "embed_query", "search_emails", "search_policy"})
+                         "embed_query", "search_emails", "search_policy", "answer"})
 KNOWN_MODELS = frozenset(llm.PRICES_USD_PER_MTOK) | {"local-tfidf-chargram-v1"}  # local_embed.MODEL_NAME (needs numpy)
 KNOWN_VERSIONS = frozenset({emails.PARSER_VERSION, policy.PARSER_VERSION, pod.PROMPT_VERSION, ratecard.PROMPT_VERSION})
 KNOWN_STATUSES = frozenset({"ok", "partial", "failed", "found", "not_found", "ambiguous"})
@@ -345,7 +346,9 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
         lines.append("| — | — | — | 0 | 0 | 0 | 0 | 0 |")
     lines += ["", f"**Total: US${total:.4f} of the US${TEAM_BUDGET_USD:.0f} team budget "
                   f"({total / TEAM_BUDGET_USD * 100:.2f}%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.",
-              "`build_index` shows one \"paid call\" per run, but it uses the free local model, so it costs nothing."]
+              "`build_index` shows one \"paid call\" per run, but it uses the free local model, so it costs nothing.",
+              "This table reads only this laptop's own spend log. Build this page on the laptop that made the paid "
+              "photo reads (Developer A's), or the total will show too low."]
 
     lines += ["", "## 4. Tool activity (every search, lookup and photo read)", ""]
     tools: Dict[str, List[Dict[str, Any]]] = {}

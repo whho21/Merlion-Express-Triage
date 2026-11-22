@@ -46,6 +46,8 @@ class RunLogTests(unittest.TestCase):
              "paid_calls": 2, "cache_hits": 0, "prompt_tokens": 1000, "completion_tokens": 10, "est_cost_usd": 0.25},
             {"run_at": "2026-11-20T02:48:00+00:00", "tool": "build_index", "model": "local-tfidf-chargram-v1",
              "paid_calls": 1, "cache_hits": 1, "prompt_tokens": 0, "completion_tokens": 0, "est_cost_usd": None},
+            {"run_at": "2026-11-20T03:30:00+00:00", "tool": "answer", "model": "gpt-4o-mini",
+             "paid_calls": 1, "cache_hits": 0, "prompt_tokens": 300, "completion_tokens": 20, "est_cost_usd": 0.0},
         ]) + "\n", encoding="utf-8")
         (self.out / "telemetry.jsonl").write_text("\n".join(json.dumps(r) for r in [
             {"ts": "2026-11-20T03:00:00+00:00", "tool": "search_policy", "status": "found", "latency_ms": 20,
@@ -69,6 +71,8 @@ class RunLogTests(unittest.TestCase):
         self.assertIn("2 emails: ok 2", page)
         self.assertIn("key fields match the database 1 of 1", page)
         self.assertIn("**Total: US$0.2500 of the US$50 team budget (0.50%).**", page)
+        self.assertIn("| 2026-11-20 11:30 SGT | `answer` | `gpt-4o-mini` | 1 |", page)  # API answer spend (22 Nov)
+        self.assertIn("This table reads only this laptop's own spend log.", page)
         self.assertIn("| `cod_conflict_with_sql` | 1 photo |", page)
         self.assertIn("| `SURCHARGE_SIGN_MISSING` | 1 file |", page)
         self.assertIn("| `search_policy` | 1 | found 1 | — | 20 |", page)
