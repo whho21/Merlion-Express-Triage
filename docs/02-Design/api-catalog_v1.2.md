@@ -69,6 +69,8 @@ Corporate accounts (`MERL-C-####`) follow client Q16/Q17: the verified count of 
 
 A compliment (`compliment` category, first classifier rule) needs no order lookup: the API answers `not_found` with "This is a compliment, not a complaint. No action needed. Pass the thanks to driver DRV-###." and never asks for an order. A compliment is not counted as a complaint anywhere; the weekly report already excludes compliment categories from the published case log. A guardrail refusal still wins over a compliment.
 
+An order-detail request with no complaint content (client Q40a) is refused as `refused` with `guardrail.code = NON_COMPLAINT_LOOKUP` and pointed at the order system, citing the pinned client rule (`client:Q40`). Uncertain inputs — e.g. "has my order 20095 arrived?", which names an order without lookup words — may be classified by an optional LLM intent gate; the refusal fires only on an explicit ENQUIRY verdict, and the gate fails open when the model is unavailable or undecided.
+
 Paste hygiene (issue #49): a box holding two or more emails (two or more `Date:`/`From:` header lines) is never mixed into one complaint. The API returns `ambiguous` with "This box holds N emails from M senders (dates). Please triage one email at a time." before any order lookup, with no candidates, order details or evidence cards. A later message with a single email is triaged fresh with its own date. When one email legitimately names several orders, the clarification names them: "This email names 2 orders: 30561, 23217. Which order is relevant?"
 
 Resolution Guide v2 wrong-address rule: when the POD photo and the order record agree, the recommendation is `Reject` at agent level, shown next to the block warning. When the client's case log records a different handling for that order, the API adds a `resolution` conflict with both citations and asks the team to confirm which to follow; it never silently picks one.
@@ -283,6 +285,13 @@ to end. One module owns the model endpoint: `backend/unstructured/llm.py` holds 
 | `extract_images` (vision, POD + rate card) | `extract_images.py` → `llm.chat` | per call and per run; cached images are `cache_hits`, free on replay |
 | `build_index` (embeddings, `embed_index`) | `build_index.py` → `llm.embed_texts` | per call and per run; the **local TF-IDF embedder is free** (zero tokens, correctly nothing owed) |
 | `answer` (phrasing, `CAPSTONE_ANSWER_MODEL`) | `backend/api_service/answer.py::log_spend` | per paid run from the response's `usage`; best-effort, never breaks the answer |
+| `guardrail` (LLM intent gate, Q40a) | `backend/api_service/gate.py::enquiry_or_complaint` | per paid run from the response's `usage`; best-effort, never breaks triage |
+
+An optional LLM intent gate (`tool: 'guardrail'`) classifies uncertain non-complaint inputs
+(lookups the keyword gate cannot decide, e.g. "has my order 20095 arrived?") when
+`CAPSTONE_ANSWER_MODEL` is configured. It sends only privacy-guarded text, fails open — an
+unavailable or undecided gate never refuses a possible complaint — and records telemetry and
+spend like the other tools.
 
 **Schema contract.** `backend/unstructured/README.md` pins the spend-log keys
 (`run_at`, `tool`, `model`, `paid_calls`, `failed_calls`, `cache_hits`, `prompt_tokens`,
