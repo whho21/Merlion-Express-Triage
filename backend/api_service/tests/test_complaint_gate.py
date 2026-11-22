@@ -1,12 +1,16 @@
 """Client Q40a gate: order-detail requests are refused, complaints still triage."""
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from backend.api_service import gate as gate_llm
 from backend.api_service.app import create_app
-from backend.api_service.service import BoundedCalls, initial, is_order_lookup_request
+from backend.api_service.service import BoundedCalls, initial, is_order_lookup_request, lookup_gate
 from backend.api_service.tests.test_api import Provider
 
 PROBE = 'Please tell me the address and driver for order 20095'
@@ -39,6 +43,109 @@ class GatePredicateTests(unittest.TestCase):
                      # Status words inside a reported claim stay complaints.
                      'The status of my order 20095 says DELIVERED but I never received it.'):
             self.assertFalse(is_order_lookup_request(text), text)
+
+    def test_arrival_and_update_phrasings_are_uncertain(self):
+        # [guard] the keyword stage cannot refuse these: the LLM intent gate is
+        # what closes this recall gap, and it must never refuse by default.
+        for text in ('has my order 20095 arrived?',
+                     'any update on order 20095?'):
+            self.assertEqual(lookup_gate(text), 'uncertain', text)
+            self.assertFalse(is_order_lookup_request(text), text)
+
+
+class GateUnitTests(unittest.TestCase):
+    """gate.enquiry_or_complaint with an injected transport: no test touches the network."""
+
+    def setUp(self):
+        env = {'CAPSTONE_ANSWER_MODEL': 'synthetic-model', 'OPENAI_API_KEY': 'synthetic',
+               'OPENAI_BASE_URL': 'https://example.test/v1'}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def _stub(reply):
+        state = {'body': None, 'url': None}
+
+        def transport(url, headers, body, timeout):
+            state['url'], state['body'] = url, body.decode('utf-8')
+            return 200, json.dumps({'choices': [{'message': {'content': reply}}],
+                                    'usage': {'prompt_tokens': 30, 'completion_tokens': 1}}).encode()
+        transport.state = state
+        return transport
+
+    def test_enquiry_and_complaint_verdicts(self):
+        for reply, expected in ((' ENQUIRY', 'ENQUIRY'), (' COMPLAINT ', 'COMPLAINT')):
+            with self.subTest(reply=reply):
+                stub = self._stub(reply)
+                self.assertEqual(gate_llm.enquiry_or_complaint('has my order 20095 arrived?',
+                                                               transport=stub), expected)
+                self.assertTrue(stub.state['url'].startswith('https://example.test/v1/chat/completions'))
+                payload = json.loads(stub.state['body'])
+                self.assertEqual(payload['model'], 'synthetic-model')
+                self.assertEqual(payload['max_tokens'], 2)
+
+    def test_unreadable_verdict_is_undecided(self):
+        for reply in ('MAYBE', ''):
+            with self.subTest(reply=reply):
+                stub = self._stub(reply)
+                self.assertIsNone(gate_llm.enquiry_or_complaint('any update on order 20095?',
+                                                                transport=stub))
+
+    def test_transport_failure_fails_open(self):
+        def transport(url, headers, body, timeout):
+            raise RuntimeError('endpoint down')
+        self.assertIsNone(gate_llm.enquiry_or_complaint('has my order 20095 arrived?',
+                                                        transport=transport))
+
+    def test_gate_disabled_without_model(self):
+        # [guard] no configured model keeps the keyword-only gate: never a refusal.
+        with mock.patch.dict(os.environ, {'CAPSTONE_ANSWER_MODEL': '', 'OPENAI_API_KEY': ''}):
+            def transport(url, headers, body, timeout):
+                raise AssertionError('a disabled gate must not call the model')
+            self.assertIsNone(gate_llm.enquiry_or_complaint('has my order 20095 arrived?',
+                                                            transport=transport))
+
+    def test_only_privacy_guarded_text_leaves_the_machine(self):
+        # [guard] raw NRIC, phone and street address never reach the request body.
+        stub = self._stub(' COMPLAINT ')
+        text = ('NRIC S1234567D, call me at 98765432, I live at Blk 123 Bedok North Street 2 #01-23. '
+                'has my order 20095 arrived?')
+        self.assertEqual(gate_llm.enquiry_or_complaint(text, transport=stub), 'COMPLAINT')
+        body = stub.state['body']
+        for raw in ('S1234567D', '98765432', 'Bedok North Street 2 #01-23'):
+            self.assertNotIn(raw, body)
+        self.assertIn('arrived', body)
+        self.assertIn('[NRIC]', body)
+
+    def test_telemetry_and_spend_are_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = self._stub(' ENQUIRY ')
+            self.assertEqual(gate_llm.enquiry_or_complaint('any update on order 20095?',
+                                                           out_dir=tmp, transport=stub), 'ENQUIRY')
+            telemetry = [json.loads(line) for line in
+                         (Path(tmp) / 'telemetry.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'guardrail' and row['status'] == 'ok' and
+                                row['model'] == 'synthetic-model' and row['prompt_tokens'] == 30 and
+                                row['completion_tokens'] == 1 for row in telemetry))
+            spend = [json.loads(line) for line in
+                     (Path(tmp) / 'spend_log.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'guardrail' and row['paid_calls'] == 1 and
+                                row['prompt_tokens'] == 30 for row in spend))
+
+    def test_failed_call_is_telemetered_not_raised(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def transport(url, headers, body, timeout):
+                raise TimeoutError('too slow')
+            self.assertIsNone(gate_llm.enquiry_or_complaint('has my order 20095 arrived?',
+                                                            out_dir=tmp, transport=transport))
+            telemetry = [json.loads(line) for line in
+                         (Path(tmp) / 'telemetry.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'guardrail' and row['status'] == 'failed' and
+                                row['error'] == 'TimeoutError' for row in telemetry))
+            spend = [json.loads(line) for line in
+                     (Path(tmp) / 'spend_log.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'guardrail' and row['failed_calls'] == 1 for row in spend))
 
 
 class GateEndToEndTests(unittest.TestCase):
@@ -76,6 +183,59 @@ class GateEndToEndTests(unittest.TestCase):
                                  json={'message': 'The order number is 98101'})
         self.assertNotEqual(reply.status_code, 422)
         self.assertNotIn('refused', str(reply.json().get('status')))
+
+
+class LlmGateEndToEndTests(unittest.TestCase):
+    """The uncertain branch defers to the LLM verdict and always fails open."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.provider = Provider()
+        self.client = TestClient(create_app(self.provider, str(Path(self.tmp.name) / 's.db')))
+
+    def tearDown(self):
+        self.client.close()
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _stub_gate(return_value=None, exc=None):
+        calls = []
+
+        def fake(text, out_dir=None, transport=None):
+            calls.append(text)
+            if exc is not None:
+                raise exc
+            return return_value
+        return fake, calls
+
+    def test_enquiry_verdict_refuses_without_provider_call(self):
+        fake, calls = self._stub_gate('ENQUIRY')
+        with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
+            result = self.client.post('/api/complaints',
+                                      json={'email_text': 'has my order 20095 arrived?'}).json()
+        self.assertEqual(result['status'], 'refused')
+        self.assertEqual(result['guardrail']['code'], 'NON_COMPLAINT_LOOKUP')
+        self.assertEqual([c['source_id'] for c in result['citations']], ['client:Q40'])
+        self.assertIn('order system', result['abstention']['reason'])
+        self.assertEqual(calls, ['has my order 20095 arrived?'])
+        self.assertEqual(self.provider.calls, 0)
+
+    def test_complaint_verdict_triages(self):
+        fake, _ = self._stub_gate('COMPLAINT')
+        with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
+            result = self.client.post('/api/complaints',
+                                      json={'email_text': 'has my order 12345 arrived?'}).json()
+        self.assertNotEqual(result['status'], 'refused')
+        self.assertTrue(result['candidates'])
+
+    def test_undecided_or_broken_gate_fails_open(self):
+        for return_value, exc in ((None, None), (None, RuntimeError('gate down'))):
+            with self.subTest(return_value=return_value, exc=type(exc).__name__ if exc else None):
+                fake, _ = self._stub_gate(return_value, exc)
+                with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
+                    result = self.client.post('/api/complaints',
+                                              json={'email_text': 'has my order 12345 arrived?'}).json()
+                self.assertNotEqual(result['status'], 'refused')
 
 
 if __name__ == '__main__':

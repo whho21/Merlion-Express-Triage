@@ -780,7 +780,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         sid = new_id('sess')
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
-        state = initial(body.email_text, provider, timeout, calls, sid, body.email_date)
+        state = initial(body.email_text, provider, timeout, calls, sid, body.email_date,
+                        out_dir=getattr(evidence_service, 'out_dir', None))
         # [rule] customer non-receipt claim drives the client Q29 trace path.
         state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
         state['category'] = classify('', body.email_text)
@@ -867,7 +868,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return state['result']
         if state.get('source_version') is None and not body.selected_candidate and body.message:
             if order_references(body.message):
-                updated = initial(body.message, provider, timeout, calls, session_id, state.get('effective_date'))
+                updated = initial(body.message, provider, timeout, calls, session_id, state.get('effective_date'),
+                                  out_dir=getattr(evidence_service, 'out_dir', None))
                 updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']
