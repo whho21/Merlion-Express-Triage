@@ -359,3 +359,34 @@ non-identifying relationships or logical joins. Both references in
 operational tables are logical joins validated in code; identify an order using
 both `system_version` and `order_id`. Status and derived fields remain
 unresolved where evidence or an agreed rule is missing.
+
+### Current-phase Gold views
+
+The weekly reporting objects below are database views, not physical tables.
+They have no independent primary or foreign keys and are derived from the
+published cleaned data.
+
+```mermaid
+erDiagram
+    clean_cases }o..o{ view_weekly_complaints_by_driver : "weekly aggregation"
+    drivers }o..o{ view_weekly_complaints_by_driver : "driver-code lookup"
+    clean_cases }o..o{ view_weekly_complaints_by_zone : "weekly aggregation"
+
+    view_weekly_complaints_by_driver {
+        date week_start
+        varchar driver_code
+        bigint complaints
+    }
+
+    view_weekly_complaints_by_zone {
+        date week_start
+        varchar reporting_zone
+        bigint complaints
+    }
+```
+
+The dashed edges describe data dependencies only, not declared referential
+constraints. The many-to-many notation indicates that each aggregate result can
+depend on multiple source rows and that one source row contributes to its
+weekly driver or zone group. Compliments are excluded, and unknown driver and
+zone attribution is retained as `Unknown`.
