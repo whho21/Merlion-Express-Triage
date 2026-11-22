@@ -261,6 +261,17 @@ export default function WeeklyPage() {
                     : 'good'
               }
             />
+            {/* Model token spend: A's file-backed spend log, SGT week (api-catalog §3.4). */}
+            <Kpi
+              label="Model spend"
+              value={isNum(data.totals.model_spend_usd) ? `$${data.totals.model_spend_usd.toFixed(2)}` : '—'}
+              sub={
+                isNum(data.totals.model_tokens)
+                  ? `${data.totals.model_tokens.toLocaleString('en-SG')} tokens · ${data.totals.model_calls} model calls`
+                  : 'spend log not published'
+              }
+              tone="neutral"
+            />
           </section>
 
           <ChartFrame
