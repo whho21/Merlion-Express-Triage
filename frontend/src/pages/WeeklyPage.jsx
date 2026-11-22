@@ -261,13 +261,16 @@ export default function WeeklyPage() {
                     : 'good'
               }
             />
-            {/* Model token spend: A's file-backed spend log, SGT week (api-catalog §3.4). */}
+            {/* Model token spend: A's file-backed spend log (api-catalog §6.1).
+                The headline is the whole-log total — the seeded/paid runs sit in
+                development weeks, which are outside the case-log timeline, so the
+                selected complaint week is usually a real $0.00. */}
             <Kpi
-              label="Model spend"
-              value={isNum(data.totals.model_spend_usd) ? `$${data.totals.model_spend_usd.toFixed(2)}` : '—'}
+              label="Model spend (to date)"
+              value={isNum(data.totals.model_spend_usd_total) ? `$${data.totals.model_spend_usd_total.toFixed(2)}` : '—'}
               sub={
-                isNum(data.totals.model_tokens)
-                  ? `${data.totals.model_tokens.toLocaleString('en-SG')} tokens · ${data.totals.model_calls} calls · to date $${(data.totals.model_spend_usd_total ?? 0).toFixed(2)}`
+                isNum(data.totals.model_spend_usd_total)
+                  ? `${data.totals.model_tokens_total.toLocaleString('en-SG')} tokens · ${data.totals.model_calls_total} calls · this week $${(data.totals.model_spend_usd ?? 0).toFixed(2)}`
                   : 'spend log not published'
               }
               tone="neutral"
