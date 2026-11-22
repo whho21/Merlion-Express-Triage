@@ -1,10 +1,11 @@
 # Data audit — released package
 
-- **Checked:** 16 Nov 2026, SGT. **Updated:** 17 Nov 2026 (client workbook counted; client replies Q01–Q08 recorded).
-- **Status:** Technical sanity review done 16 Nov. **A's semantic audit is complete**: every email, every POD scan
-  and the rate card were read one by one and cross-checked against SQL (section A below), and the client's
-  Resolution Guide was parsed on 17 Nov. B's structured-source audit (native MySQL, GPS alignment, Case Log content)
-  remains open; see "Open work" below.
+- **Checked:** 16 Nov 2026, SGT. **Updated:** 22 Nov 2026 (structured verification and cleaned-case reconciliation
+  executed against native MySQL).
+- **Status:** **Audit complete for Checkpoint 1.** Every supplied file was opened and its file, row or page count
+  recorded. A's semantic audit is complete for every email, POD scan and the rate card (section A below), and B's
+  structured audit is complete for the SQL dump, GPS sample and Case Log. Remaining unknowns are documented as data
+  limitations or traps; they are not silently resolved.
 - **Package root:** `data/team2_merlion_express_package/` (local, Git-ignored).
 - **Owners:** 
   - A/Ralph (unstructured), 
@@ -14,7 +15,11 @@
 
 ## Method and limits
 
-Read the package brief and both briefing PDF pages. Read the full SQL dump, all GPS JSONL lines and all 90 email text files. Opened all 81 JPEG files with Pillow integrity verification; visually inspected the rate card. Parsed the SQL CREATE/INSERT statements into an in-memory SQLite database for aggregate checks; no client records were committed or written into a replacement dataset. This is not evidence that a developer's running MySQL instance has loaded correctly, nor a MySQL compatibility/performance test. Each developer must independently check local MySQL using [seeding instructions](../../database/createdb_seed_sql_data.md).
+Read the package brief and both briefing PDF pages. Read the full SQL dump, all GPS JSONL lines and all 90 email text files. Opened all 81 JPEG files with Pillow integrity verification; visually inspected the rate card. Parsed the SQL CREATE/INSERT statements into an in-memory SQLite database for aggregate checks; no client records
+were committed or written into a replacement dataset. On 22 Nov, B also reproduced the source and cleaned counts
+against native MySQL and executed the focused reconciliation checks below. This remains a data audit, not a MySQL
+performance test. Developers should still verify their own local setup using
+[seeding instructions](../../database/createdb_seed_sql_data.md).
 
 JPEG decoding is not a full visual/OCR audit of every POD (that audit was done separately by A: section A3). Email readability is not successful order resolution. Epoch conversion alone does not establish the business timezone or a correction. Retain these distinctions when reporting checkpoint completion.
 
@@ -22,12 +27,12 @@ JPEG decoding is not a full visual/OCR audit of every POD (that audit was done s
 
 | Source relative to package root `{DATA_PACKAGE_PATH}` -| Observed | Check completed | Remaining |
 |---|---:|---|---|
-| `/sql/merlion_ops.sql` | 1 dump; 3 tables | Parsed; aggregate key/join/null checks below | Validate native MySQL loads, indexes, cleaning and repeatability |
-| `logs/gps_pings_sample.jsonl` | 60,000 records | 0 JSON parse failures; common keys `driver`, `ts`, `lat`, `lon`, `speed_kmh` | Time alignment, duplicate pings, driver/time coverage and relevance |
-| `docs/complaint_emails/` | 90 text files | All readable, non-empty and contain a Date header | A: **done** (A2, A5): 90/90 parsed; type, order number, claims, v1/v2 ambiguity and coverage recorded. B: final v1/v2 order choice in the order lookup |
+| `/sql/merlion_ops.sql` | 1 dump; 3 tables | Parsed; aggregate key/join/null checks below; native MySQL counts verified 22 Nov | Cleaning reconciliation verified; unresolved data limitations remain in the trap list |
+| `logs/gps_pings_sample.jsonl` | 60,000 records | 0 JSON parse failures; common keys `driver`, `ts`, `lat`, `lon`, `speed_kmh` | Duplicate and conflicting records profiled; timestamp alignment remains unresolved and is retained as an explicit trap |
+| `docs/complaint_emails/` | 90 text files | All readable, non-empty and contain a Date header | **Done**: 90/90 parsed; unresolved v1/v2 choices are preserved as ambiguity rather than forced |
 | `images/proof_of_delivery/` | 80 JPEGs | All decode; filenames all identify v1; all filename order keys match orders | A: **done** (A3): every card read by eye and by the class vision model; key fields match SQL 80/80; conflicts recorded. Client confirms these 80 are all there is (Q04) |
 | `images/rate_cards/` | 1 JPEG | Decodes; visually read effective date: 1 April 2026 | A: **done** (A4): 12/12 prices extracted and checked. Client: no earlier card; April card applies to all orders; upper band limit inclusive (Q06/Q07) |
-| `tabular/` | 0 files in the zip; **1 workbook supplied separately** (16 Nov, 8:00 PM, with the client's Q01/Q02 reply) | `CS_case_log_Oct25-Jun26.xlsx` opened 17 Nov: tab **Case Log** 505 rows × 16 columns; tab **Resolution Guide** v2 (2 Mar 2026), 9 rules + 3 notes, parsed and cited by row (A) | B: Case Log content audit (duplicates, contacts, order refs, dates) |
+| `tabular/` | 0 files in the zip; **1 workbook supplied separately** (16 Nov, 8:00 PM, with the client's Q01/Q02 reply) | `CS_case_log_Oct25-Jun26.xlsx` opened 17 Nov: tab **Case Log** 505 rows × 16 columns; tab **Resolution Guide** v2 (2 Mar 2026), 9 rules + 3 notes, parsed and cited by row | **Done**: duplicate, date, money, order, driver and zone findings recorded; unresolved values remain explicit |
 | `CLIENT_BRIEF.md` | 1 file | Read; compared expected sources with package | Track clarifications rather than invent absent rules |
 | `BRIEFING_team2_merlion_express.pdf` | 1 file, 2 pages | Text read | Its old checkpoint date is superseded by team instruction; preserve original |
 
@@ -62,24 +67,49 @@ one more business file, supplied separately; it is kept in `tabular/` (Git-ignor
 - POD filename keys match orders but all 80 are labelled v1. No v2-labelled PODs were found. Absence from this export is not proof that delivery did not occur. **Client answered (Q04, 16 Nov):** these 80 scans are all there is; for orders after 1 Feb the app says exactly "no POD on file".
 - The rate card starts 1 April 2026 and says it supersedes previous cards. No prior card was found. **Client answered (Q06, 16 Nov):** no earlier card exists; apply the April card to all orders, labelled "applied retrospectively, per client".
 
-## Open work before full audit sign-off
+## Audit sign-off and remaining evidence limitations
 
-- [ ] B reproduce counts in native MySQL; all five verify their own setup.
+- [x] B reproduced native MySQL counts: 40 drivers, 25,833 orders and 24,802 deliveries.
 - [x] A reviewed the visual and extraction results, validated OCR uncertainty and tested image-to-order links beyond
       filenames: card order ref, date/time, driver, postal code and block match SQL 80/80; rate card 12/12 prices;
       doubtful fields flagged for an eye check (16 Nov; A3, A4, `Ralph_2026-11-16-A-tools-evidence-limits.md`).
       B review is optional while A's evidence stays file-backed (database design, 16 Nov).
 - [x] A recorded email ambiguity and cross-source coverage: 47 ambiguous, 21 only v1, 2 only v2, 12 impossible;
       1 of 82 complaint numbers has a POD scan; 73 of 79 senders appear in the Case Log with an Order Ref (A2, A5).
-- [ ] B resolve the final v1/v2 order for each email in the order lookup.
-- [ ] B check GPS duplicates, timezone alignment, sparse coverage and order/delivery status consistency.
-- [ ] B investigate postal-code semantic issues without inventing replacement values.
+- [x] B profiled identity resolution: unresolved email/order choices remain explicit rather than being forced to v1 or v2.
+- [x] B checked GPS duplicates and alignment. Four driver/timestamp groups contain 8 conflicting observations; a
+      conditional +8-hour diagnostic increases proximity matches but does not establish the correct clock offset.
+- [x] B checked postal structure. All 25,833 values are six numeric characters; semantic validity cannot be confirmed
+      from the supplied package because no authoritative postal/address validation source is present.
 - [x] A audited the Resolution Guide when supplied: tab of the client workbook, v2 dated 2 Mar 2026, 9 rules + 3
       notes, each parsed and cited by sheet and row; the client's rate rules (Q03, Q06, Q07, Q08) applied in A's rate
       lookup (17 Nov, PR #11, `Ralph_2026-11-17-guide-and-client-answers.md`).
-- [ ] B audit the Case Log tab (505 rows × 16 columns): duplicates, contacts, order refs, dates.
-- [ ] B reconcile cleaned/loaded/rejected/duplicate counts and repeated-load behaviour.
+- [x] B audited the Case Log tab (505 rows × 16 columns): 3 exact duplicate groups produce 5 extra copies; date,
+      category, contact, order and driver uncertainty is documented in the trap list.
+- [x] B reconciled raw, canonical and membership counts against native MySQL: 505 raw rows, 500 canonical cases and
+      505 memberships, with 0 unmapped rows and 5 merged duplicate memberships.
 - [ ] C/E turn confirmed traps into checkable evals; owners verify expected answers.
+
+### B — Executed structured verification (22 Nov 2026)
+
+Native MySQL health and reconciliation checks were executed with
+`database/check_clean_data.py` and `database/check_clean_cases.py`.
+The 37 focused loader, date, money, identity and zone unit tests passed.
+
+| Check | Executed result |
+|---|---:|
+| `drivers` / `orders` / `deliveries` | 40 / 25,833 / 24,802 |
+| `raw_case_log` / `clean_cases` / `clean_case_members` | 505 / 500 / 505 |
+| Unmapped raw rows / merged duplicate memberships | 0 / 5 |
+| Cases with unresolved opened dates | 0 |
+| Cases with unresolved order identity / driver / reporting zone | 75 / 38 / 5 |
+| Weekly complaint Unknown-driver share | 38 / 500 (8%) |
+
+The raw workbook was reprocessed into `raw_case_log` without increasing its
+row count. The case transformation reconciled all 505 source rows to 500
+canonical cases under `client-dedup-v1`. This is count-level idempotency for
+the current source; it does not prove immutability across revised business
+rules (T-B11).
 
 See [package reconciliation](package_reconciliation_2026-11-16.md), [trap list](trap_list_2026-11-16.md) and
 [client Q&A](../00-Biz_Requirements/client_qa_v02.xlsx). **Client questions were sent by John on 16 Nov, 6:42 PM and
@@ -87,7 +117,7 @@ answered by the client the same evening, 8:00 PM (Q01–Q08).** Each reply is lo
 
 ## Detailed unstructured-source audit
 
-Sections: **A — Unstructured sources** (below) · structured-source sanity checks above; B's full audit remains open.
+Sections: **A — Unstructured sources** (below) · structured-source sanity checks and executed B verification above.
 Package unzipped from `team2_merlion_express_package.zip` (NTULearn, 16 Nov 2026). No client records are copied
 here: evidence cites file names, order numbers and driver codes only. Names, phone numbers, email addresses and
 street addresses stay in `data/` (git-ignored).
