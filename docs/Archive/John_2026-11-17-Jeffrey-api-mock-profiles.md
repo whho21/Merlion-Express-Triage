@@ -4,7 +4,7 @@
 
 **Date:** 17 Nov 2026, SGT. **Timing:** Implement at the next code push opportunity.
 
-**Reference:** [PR #9](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/9), reviewed head `9f5b1c9`. **Status:** Implemented by D in [PR #19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19) (merged 18 Nov); see the D update at the end.
+**Reference:** [PR #9](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/9), reviewed head `9f5b1c9`. **Status:** ✅ Implemented by D in [PR #19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19) (merged 18 Nov); see the D update at the end.
 
 | API state | Demo (`use_mock=true`) | Live (`use_mock=false`) |
 |---|---|---|
@@ -43,7 +43,7 @@
 
 ## D update — 19 Nov 2026 (SGT)
 
-All eight items were implemented in PR #19 (merged 18 Nov). Details and checks: [connect-api handoff](Jeffrey_2026-11-17-connect-api.md) and [19 Nov real-SQL handoff](Jeffrey_2026-11-19-real-sql-verification.md).
+All eight items were implemented in PR #19 (merged 18 Nov). Details and checks: [connect-api handoff](Jeffrey_2026-11-17-connect-api.md) and [19 Nov real-SQL handoff](../03-Handoffs/Jeffrey_2026-11-19-real-sql-verification.md).
 
 | Item | Where | Checked |
 |---|---|---|

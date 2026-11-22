@@ -32,7 +32,7 @@ Updated per 16 Nov team instruction. Instructor baseline files and the release P
 
 Per team: 5-minute pitch · 5-minute live demo · Q&A from a judging panel role-playing your customer. Slot order is announced at Consult 4; bring your own laptop and charger.
 
-Ownership and internal gates: [team plan v0.5](../01-Plans_Status/Capstone_TEAM_PLAN_v0.5.md). E verifies consolidated evidence; each owner supplies and fixes their component.
+Ownership and internal gates: [team plan v0.6](../01-Plans_Status/Capstone_TEAM_PLAN_v0.6.md). E verifies consolidated evidence; each owner supplies and fixes their component.
 
 ## Internal preparation and accountable owners
 

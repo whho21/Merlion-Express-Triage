@@ -4,6 +4,10 @@
 **Date-Timestamp**: 2026-11-17 (SGT)
 **Topic**: Embeddings + FAISS + SQLite vector index for A's retrieval (team decision 17 Nov)
 
+> **Status (22 Nov):** ✅ Implemented — `vector_index.py`, `local_embed.py` and hybrid search are live with the exact
+> category/order paths unchanged; the out-of-credit blockage below was resolved on 22 Nov (1-token probe returned
+> HTTP 200, [api_spend.md](../04-Testing_Evals/api_spend.md)), and the API embedding backend remains an optional setting.
+
 ## Scope
 
 **Built, indexed on the real data, measured.** Because the team API key has no credit (see below), the team said
@@ -134,6 +138,9 @@ lower-case names never do, two bad-metadata fallbacks, local-index typo toleranc
 
 ## Team API key: out of credit (found 17 Nov)
 
+*(Resolved 22 Nov: a 1-token probe returned HTTP 200 — credit is restored; see
+[api_spend.md](../04-Testing_Evals/api_spend.md). Paid calls work again; keep adding ledger rows.)*
+
 HTTP 429 `insufficient_quota / credit_balance_exhausted` for every model, embeddings **and gpt-4o-mini chat** — it
 blocks C's agent too. A's logged spend is US$0.32 (81 calls, all 16 Nov 15:19–15:24 SGT); a scan of all 53 commits
 found no key in the repo. Cause unknown (shared account, another member's usage, or credit not loaded); raise with
@@ -145,5 +152,6 @@ Leonard. Do not switch to the class key.
   then `python -m backend.unstructured.build_index` (free with the local model).
 - Jeffrey: realistic questions → re-measure the table above.
 - When credit returns: `A_EMBED_MODEL=text-embedding-3-small` + `build_index` (< US$0.001), calibrate the 0.30 cutoff,
-  and compare against the local model on the same questions.
+  and compare against the local model on the same questions. *(22 Nov: credit is restored; this comparison remains
+  optional and has not been run — the local index stays the default.)*
 - John (C): default `mode="hybrid"`; show `retrieval` in traces.
