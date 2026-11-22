@@ -206,8 +206,8 @@
        {"action": "complaint", "body": {"email_text": "order 20001 the parcel never came"},
         "expect": {"http": 200, "status": "ambiguous"}},
        {"action": "message", "body": {"selected_candidate": {"system_version": "v1", "order_id": 20001}},
-        "expect": {"http": 200, "status": "partial", "evidence": {"pod": "not_found", "policy": "not_found"}}}],
-     "note": "runner should assert evidence keys exist with exactly one gather round (evidence list length 2)"},
+        "expect": {"http": 200, "status": "partial", "evidence": {"pod": "not_found", "policy": "found"}, "referral": true}}],
+     "note": "runner asserts the listed card statuses; selection gathers evidence exactly once (repeat turns reuse the saved snapshot). Since the #61 item 3 classifier fix, 'the parcel never came' is where_is_parcel, whose published guide row exists, so the policy card is found and the Q29 trace referral fires (DELIVERED + never-came claim + no POD)."},
 
     {"id": "C-HTTP03-05", "name": "sql: restart recovery on a live session", "owner": "C", "category": "recovery", "requires": "sql",
      "client_rule": "CS-03 with real sources; recovery returns the saved snapshot",
