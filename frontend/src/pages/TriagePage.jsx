@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTriage } from '../contexts/triageContextObject.js';
 import { emailDateFromText, hasEmailDateHeader } from '../utils/emailDate.js';
-import { readRememberedSession } from '../utils/session.js';
+import { readRecentSessions, readRememberedSession } from '../utils/session.js';
 import { featureSource } from '../config.js';
 import SourceTag from '../components/SourceTag.jsx';
 import ComplaintForm from '../components/triage/ComplaintForm.jsx';
@@ -11,11 +11,32 @@ import ResultView from '../components/triage/ResultView.jsx';
 import NotConnected from '../components/NotConnected.jsx';
 import styles from './Pages.module.css';
 
+// Plain-language status for the recent-sessions menu.
+const STATUS_TEXT = {
+  found: 'Answered',
+  partial: 'Partly answered',
+  ambiguous: 'Needs confirmation',
+  not_found: 'Not on file',
+  refused: 'Refused',
+  failed: 'Failed',
+  referral: 'Referral',
+  recommendation: 'Recommendation',
+};
+
+const whenText = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = d.toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-SG', { day: 'numeric', month: 'short' })} ${time}`;
+};
+
 export default function TriagePage() {
   const { state, actions } = useTriage();
   const busy = state.phase === 'submitting';
   const source = featureSource('triage');
   const canRecover = source !== 'off' && !state.result && Boolean(readRememberedSession());
+  // Up to five recent sessions in this browser (order, status, time; no personal data).
+  const recent = source !== 'off' && !state.result ? readRecentSessions() : [];
 
   // Issue #60: true once the agent picks a candidate, so the result can offer
   // "Choose a different order". Cleared on every new submit or reset.
@@ -51,10 +72,36 @@ export default function TriagePage() {
           <p className={styles.lede}>From one customer email to a cited, policy-based recommendation — or an honest “not on file”.</p>
         </div>
         <div className={styles.headerActions}>
-          {canRecover && (
-            <button type="button" className="btn" onClick={actions.recover} disabled={busy}>
-              Resume last session
-            </button>
+          {recent.length > 0 ? (
+            <details style={{ position: 'relative' }}>
+              <summary className="btn" style={{ listStyle: 'none', cursor: 'pointer' }}>
+                Resume a recent session ▾
+              </summary>
+              <ul
+                className="card"
+                style={{ position: 'absolute', right: 0, zIndex: 10, minWidth: '18rem', margin: 'var(--space-2) 0 0', padding: 'var(--space-2)', listStyle: 'none' }}
+              >
+                {recent.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ width: '100%', justifyContent: 'flex-start', marginBottom: 'var(--space-1)' }}
+                      onClick={() => actions.recover(s.id)}
+                      disabled={busy}
+                    >
+                      {s.order ?? 'No order yet'} · {STATUS_TEXT[s.status] ?? s.status} · {whenText(s.at)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            canRecover && (
+              <button type="button" className="btn" onClick={() => actions.recover()} disabled={busy}>
+                Resume last session
+              </button>
+            )
           )}
           {state.result && (
             <button type="button" className="btn" onClick={reset} disabled={busy}>
