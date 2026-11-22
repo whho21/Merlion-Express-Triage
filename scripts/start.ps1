@@ -58,7 +58,7 @@ if ($Problems -ne 0) { exit 1 }
 foreach ($Package in @('faiss', 'numpy')) {
     & $ProjectPython -c "import $Package" 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[!] $Package not installed — semantic retrieval disabled, search falls back to keyword ranking (optional: .venv\Scripts\python.exe -m pip install -r backend\unstructured\requirements.txt)"
+        Write-Host "[⚠️ ] $Package not installed — semantic retrieval disabled, search falls back to keyword ranking (optional: .venv\Scripts\python.exe -m pip install -r backend\unstructured\requirements.txt)"
     }
 }
 
