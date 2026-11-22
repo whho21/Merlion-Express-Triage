@@ -1,6 +1,6 @@
 # Developer A — run log: how each file was made
 
-*Built 2026-11-20 14:24 SGT by `python -m backend.unstructured.run_log`.*
+*Built 2026-11-22 14:41 SGT by `python -m backend.unstructured.run_log`.*
 
 **No customer data on this page.** It shows only counts, dates, versions, statuses, costs and problem codes.
 The files themselves and the raw logs stay in `output/unstructured/`, which git ignores, because the files
@@ -10,13 +10,13 @@ hold customer names, phones and addresses.
 
 | File | Command | Made from | What happens | Model / version | Last made | Result | Cost |
 |---|---|---|---|---|---|---|---|
-| `emails.jsonl` | `python -m backend.unstructured.ingest` | 90 complaint emails (`data/docs/complaint_emails/*.txt`) | Code reads each email: sender, date, subject, order numbers, complaint type. No AI. | parser `emails-1.0` | 2026-11-20 10:47 SGT | 90 emails: ok 90 | free |
-| `policy_chunks.jsonl` | `python -m backend.unstructured.ingest` | The client's case-log Excel, tab "Resolution Guide" | Code turns each rule row and note into one chunk, with its row number for the citation. No AI. | parser `policy-1.1` | 2026-11-20 10:47 SGT | 12 chunks from 1 file: ok 1 | free |
-| `manifest.json` | `python -m backend.unstructured.ingest` | The same emails and Excel | One line per input file: fingerprint, parser version, OK or failed, problems found. | — | 2026-11-20 10:47 SGT | 91 lines | free |
-| `pod_records.jsonl` | `python -m backend.unstructured.extract_images` | 80 delivery photos (`data/images/proof_of_delivery/`) | AI reads each slip once; the answer is saved. Code then checks every field against the SQL database. | `gpt-4o-mini`, prompt `pod-v1` | first paid read 2026-11-16 15:19 SGT; rebuilt from saved answers 2026-11-17 09:38 SGT | 80 photos: ok 80; key fields match the database 80 of 80 | US$0.3186 for all 81 photos |
-| `rate_cards.jsonl` | `python -m backend.unstructured.extract_images` | 1 price list photo (`data/images/rate_cards/`) | AI reads the price table once; the answer is saved. Code checks the prices and surcharges. | `gpt-4o-mini`, prompt `ratecard-v1` | first paid read 2026-11-16 15:19 SGT; rebuilt from saved answers 2026-11-17 09:38 SGT | 1 photo: partial 1 | included above |
+| `emails.jsonl` | `python -m backend.unstructured.ingest` | 90 complaint emails (`data/docs/complaint_emails/*.txt`) | Code reads each email: sender, date, subject, order numbers, complaint type. No AI. | parser `emails-1.0` | 2026-11-17 21:54 SGT | 90 emails: ok 90 | free |
+| `policy_chunks.jsonl` | `python -m backend.unstructured.ingest` | The client's case-log Excel, tab "Resolution Guide" | Code turns each rule row and note into one chunk, with its row number for the citation. No AI. | parser `policy-1.1` | 2026-11-17 21:54 SGT | 12 chunks from 1 file: ok 1 | free |
+| `manifest.json` | `python -m backend.unstructured.ingest` | The same emails and Excel | One line per input file: fingerprint, parser version, OK or failed, problems found. | — | 2026-11-17 21:54 SGT | 91 lines | free |
+| `pod_records.jsonl` | `python -m backend.unstructured.extract_images` | 80 delivery photos (`data/images/proof_of_delivery/`) | AI reads each slip once; the answer is saved. Code then checks every field against the SQL database. | `gpt-4o-mini`, prompt `pod-v1` | first paid read —; rebuilt from saved answers 2026-11-17 09:38 SGT | 80 photos: ok 80; key fields match the database 80 of 80 | US$0.0000 for all 81 photos |
+| `rate_cards.jsonl` | `python -m backend.unstructured.extract_images` | 1 price list photo (`data/images/rate_cards/`) | AI reads the price table once; the answer is saved. Code checks the prices and surcharges. | `gpt-4o-mini`, prompt `ratecard-v1` | first paid read —; rebuilt from saved answers 2026-11-17 09:38 SGT | 1 photo: partial 1 | included above |
 | `image_manifest.json` | `python -m backend.unstructured.extract_images` | The same 81 photos | One line per photo: OK, partial or failed, and which file the result went to. | — | 2026-11-17 09:38 SGT | 81 lines | free |
-| `index/ (search index)` | `python -m backend.unstructured.build_index` | emails.jsonl + policy_chunks.jsonl | Hides names and addresses, then builds the search index with a free local model. No paid AI. | `local-tfidf-chargram-v1` | 2026-11-20 10:48 SGT | rebuilt 7 times | free |
+| `index/ (search index)` | `python -m backend.unstructured.build_index` | emails.jsonl + policy_chunks.jsonl | Hides names and addresses, then builds the search index with a free local model. No paid AI. | `—` | not built yet | — | free |
 
 Order to run them: `ingest` → `extract_images` (paid; reuses saved answers, so a rerun costs US$0) →
 `build_index` → `python -m backend.unstructured.evals` (checks the results).
@@ -47,36 +47,21 @@ checks the fingerprint of `pod_records.jsonl`, `image_manifest.json`, `policy_ch
 
 | Run (SGT) | Tool | Model | Paid calls | Saved answers reused | Tokens in | Tokens out | Cost (US$) |
 |---|---|---|---:|---:|---:|---:|---:|
-| 2026-11-16 15:19 SGT | `extract_images` | `gpt-4o-mini` | 3 | 0 | 77,109 | 649 | 0.0120 |
-| 2026-11-16 15:24 SGT | `extract_images` | `gpt-4o-mini` | 78 | 3 | 2,006,004 | 9,556 | 0.3066 |
-| 2026-11-16 15:25 SGT | `extract_images` | `gpt-4o-mini` | 0 | 81 | 0 | 0 | 0.0000 |
-| 2026-11-17 09:38 SGT | `extract_images` | `gpt-4o-mini` | 0 | 81 | 0 | 0 | 0.0000 |
-| 2026-11-17 14:58 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-17 17:06 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-17 17:07 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-17 19:29 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-17 19:44 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-17 19:54 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
-| 2026-11-20 10:48 SGT | `build_index` | `local-tfidf-chargram-v1` | 1 | 1 | 0 | 0 | free (local) |
+| — | — | — | 0 | 0 | 0 | 0 | 0 |
 
-**Total: US$0.3186 of the US$50 team budget (0.64%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.
+**Total: US$0.0000 of the US$50 team budget (0.00%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.
 `build_index` shows one "paid call" per run, but it uses the free local model, so it costs nothing.
 
 ## 4. Tool activity (every search, lookup and photo read)
 
-761 log lines, 2026-11-16 14:37 SGT to 2026-11-20 14:00 SGT.
+2693 log lines, 2026-11-17 21:55 SGT to 2026-11-22 00:59 SGT.
 
 | Tool | Calls | Result | Why it failed | Typical time (ms) | Tokens | Cost (US$) |
 |---|---:|---|---|---:|---:|---:|
-| `embed_index` | 2 | failed 2 | `HTTP_429` 2 | 7419 | 0 | 0.0000 |
-| `pod_extract` | 242 | ok 242 | — | 0 | 2,067,233 | 0.3145 |
-| `ratecard_extract` | 4 | ok 4 | — | 0 | 26,085 | 0.0041 |
-| `search_emails` | 56 | found 30, not_found 26 | — | 1 | 0 | 0.0000 |
-| `search_policy` | 457 | failed 3, found 354, not_found 100 | `SOURCE_MISSING` 3 | 0 | 0 | 0.0000 |
+| `search_emails` | 1895 | found 710, not_found 1185 | — | 0 | 0 | 0.0000 |
+| `search_policy` | 798 | found 795, not_found 3 | — | 0 | 0 | 0.0000 |
 
 Photo reads (`pod_extract`, `ratecard_extract`) include reruns that reused saved answers, which take 0 ms and cost nothing.
-- `HTTP_429`: the team AI key had no credit left, so the paid model refused; search uses the free local model.
-- `SOURCE_MISSING`: the input file was not there yet when the tool ran.
 
 ## 5. Where the raw logs are (local only, never on GitHub)
 
