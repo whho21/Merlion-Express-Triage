@@ -93,11 +93,11 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         log = Path(folder) / 'spend_log.jsonl'
         # [tz] the 15th 17:30 UTC run lands on Tue 16 Feb SGT — inside the selected week.
         entries = [
-            {'run_at': '2026-02-15T17:30:00+00:00', 'est_cost_usd': 0.5,
+            {'run_at': '2026-02-15T17:30:00+00:00', 'tool': 'answer', 'est_cost_usd': 0.5,
              'prompt_tokens': 1000, 'completion_tokens': 100, 'paid_calls': 1},
-            {'run_at': '2026-02-10T00:00:00+00:00', 'est_cost_usd': 9.0,
+            {'run_at': '2026-02-10T00:00:00+00:00', 'tool': 'extract_images', 'est_cost_usd': 9.0,
              'prompt_tokens': 500, 'completion_tokens': 10, 'paid_calls': 1},
-            {'run_at': '2026-02-19T00:00:00+08:00', 'est_cost_usd': 0.25,
+            {'run_at': '2026-02-19T00:00:00+08:00', 'tool': 'build_index', 'est_cost_usd': 0.25,
              'prompt_tokens': 200, 'completion_tokens': 50, 'paid_calls': 1, 'failed_calls': 1},
             'not json at all',
         ]
@@ -111,6 +111,9 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['totals']['model_spend_usd_total'], 9.75)
         self.assertEqual(result['totals']['model_tokens_total'], 1860)
         self.assertEqual(result['totals']['model_calls_total'], 4)
+        # [rule] the split covers both sources: batch ingestion 9.0 + 0.25, complaint flow 0.5.
+        self.assertEqual(result['totals']['model_spend_batch_usd'], 9.25)
+        self.assertEqual(result['totals']['model_spend_flow_usd'], 0.5)
         self.assertIn(['Model spend', result['definitions'][-1][1]][:1][0] and
                       any(d[0] == 'Model spend' for d in result['definitions']), [True])
         self.assertTrue(any('Model spend' in d[0] for d in result['definitions']))

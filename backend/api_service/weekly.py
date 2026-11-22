@@ -14,7 +14,8 @@ cases define week coverage, including weeks with only compliments.
   (client Q16); still-to-check flags are counted separately (client Q31).
 - Missing inputs leave metrics null; unknown attribution is never a zero.
 - Model spend: the estimated token cost A's tools logged for the week, from the
-  file-backed spend log; an unpublished log stays null, never a zero.
+  file-backed spend log, split into batch ingestion and complaint-flow usage;
+  an unpublished log stays null, never a zero.
 """
 from __future__ import annotations
 
@@ -37,6 +38,9 @@ SGT = ZoneInfo('Asia/Singapore')
 SPEND_LOG_REL = Path('output') / 'unstructured' / 'spend_log.jsonl'
 # [bound] the spend log is capped like the other published artifacts.
 SPEND_LOG_BYTES = 8_000_000
+# [rule] batch ingestion = the one-off offline runs; everything else (answer phrasing,
+# query-time embeddings) is complaint-flow usage, however small its cost.
+BATCH_TOOLS = frozenset({'extract_images', 'build_index'})
 
 
 class WeeklySourceError(Exception):
@@ -170,6 +174,10 @@ class MySqlWeeklySource:
         start, end = date.fromisoformat(week_start), date.fromisoformat(week_end)
         spend = tokens = calls = 0
         total_spend = total_tokens = total_calls = 0
+        # [rule] client requirement: the published total covers BOTH batch ingestion
+        # (one-off vision + embedding runs) and complaint-flow usage (answer phrasing
+        # and any query-time embeddings), so the two sources are totalled separately.
+        batch_spend = flow_spend = 0
         any_valid = in_week = False
         for line in raw.decode('utf-8', 'replace').splitlines():
             if not line.strip():
@@ -189,6 +197,10 @@ class MySqlWeeklySource:
                 total_spend += cost
                 total_tokens += used
                 total_calls += runs
+                if entry.get('tool') in BATCH_TOOLS:
+                    batch_spend += cost
+                else:
+                    flow_spend += cost
                 if not start <= day <= end:
                     continue
                 in_week = True
@@ -205,10 +217,12 @@ class MySqlWeeklySource:
             # the to-date totals still carry the whole published log.
             return {'model_spend_usd': 0.0, 'model_tokens': 0, 'model_calls': 0,
                     'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
-                    'model_calls_total': total_calls}
+                    'model_calls_total': total_calls,
+                    'model_spend_batch_usd': round(batch_spend, 6), 'model_spend_flow_usd': round(flow_spend, 6)}
         return {'model_spend_usd': round(spend, 6), 'model_tokens': tokens, 'model_calls': calls,
                 'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
-                'model_calls_total': total_calls}
+                'model_calls_total': total_calls,
+                'model_spend_batch_usd': round(batch_spend, 6), 'model_spend_flow_usd': round(flow_spend, 6)}
 
     def result(self, week_start):
         validate_week_start(week_start)
@@ -440,7 +454,8 @@ class MySqlWeeklySource:
         # [honest] an unpublished log publishes nulls, never missing keys or zeros.
         totals.update(spend or {'model_spend_usd': None, 'model_tokens': None, 'model_calls': None,
                                 'model_spend_usd_total': None, 'model_tokens_total': None,
-                                'model_calls_total': None})
+                                'model_calls_total': None,
+                                'model_spend_batch_usd': None, 'model_spend_flow_usd': None})
         by_resolution = [{'resolution': row['resolution'], 'cases': int(row['cases'])}
                          for row in resolution_rows]
 
