@@ -4,19 +4,19 @@ Tick items as your team completes them; the instructor reviews this file at each
 
 ## Checkpoint 1 — due Fri 20 Nov 2026, 17:00 (repo only: reviewed from this file, written feedback follows; no consult on 19 or 20 Nov — the client is reachable by email)
 
-- [ ] Data audit complete: every file in `data/` opened, row/page counts recorded
-- [ ] ER diagram of the CLEANED schema (Mermaid, in `docs/`)
-- [ ] Trap list: every data-quality problem found so far, with evidence
-- [ ] Package checked against the brief: anything the brief mentions that is NOT in the package has been raised with the client by email, and the answer recorded in `docs/client_qa.md`
-- [ ] Architecture proposal (Mermaid, in `docs/`)
-- [ ] Everyone has committed at least once
+- [✅] Data audit complete: every file in `data/` opened, row/page counts recorded
+- [✅] ER diagram of the CLEANED schema (Mermaid, in `docs/`)
+- [✅] Trap list: every data-quality problem found so far, with evidence
+- [✅] Package checked against the brief: anything the brief mentions that is NOT in the package has been raised with the client by email, and the answer recorded in `docs/client_qa.md`
+- [✅] Architecture proposal (Mermaid, in `docs/`)
+- [✅] Everyone has committed at least once
 
 ## Checkpoint 2 — due Mon 23 Nov 2026, 09:00 (reviewed at one online consult (Zoom) per team next week; day and slots announced at session 5.6)
 
-- [ ] Ingestion + retrieval working end-to-end on at least 2 source types (one must be images)
-- [ ] One demonstrable answer WITH citation of its source
-- [ ] Vision/OCR pipeline extracting from the scanned documents
-- [ ] API spend checked against budget
+- [✅] Ingestion + retrieval working end-to-end on at least 2 source types (one must be images)
+- [✅] One demonstrable answer WITH citation of its source
+- [✅] Vision/OCR pipeline extracting from the scanned documents
+- [✅] API spend checked against budget
 
 ## Demo hardening — demo rehearsal at the online consult · final sprint Thu 26 Nov 09:00–12:00
 
