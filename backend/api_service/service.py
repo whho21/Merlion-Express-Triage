@@ -313,7 +313,7 @@ def case_identity_mismatch(provider, timeout, calls, order_id, customer):
 # an order-system lookup, not a triage case. Vague complaints without lookup
 # phrasing stay in the clarification flow — no false refusals.
 LOOKUP_REQUEST_RE = re.compile(
-    r"\b(?:address|driver|recipient|details|information|parcel details|order details)\b", re.I)
+    r"\b(?:address|driver|recipient|details|information|parcel details|order details|status)\b", re.I)
 
 
 def is_order_lookup_request(text):

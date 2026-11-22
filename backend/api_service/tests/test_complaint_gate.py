@@ -25,14 +25,19 @@ class GatePredicateTests(unittest.TestCase):
         for text in ('Please tell me the address and driver for order 20095',
                      'what is the driver for order 20095',
                      'give me the details of order 20095',
-                     'I need the address for order 20095'):
+                     'I need the address for order 20095',
+                     'Date: 22 Mar 2026 01:23:45 +0800\ncheck status for order 29816.',
+                     'status of order 29816',
+                     'what is the status of order 29816'):
             self.assertTrue(is_order_lookup_request(text), text)
 
     def test_complaints_and_replies_are_not_lookups(self):
         for text in ('My parcel is late, order 20095',
                      'Driver collect $10 extra for COD, order 29816. Please refund the difference.',
                      'The order number is 98101',
-                     'Jane Smith jane@example.com order 12345'):
+                     'Jane Smith jane@example.com order 12345',
+                     # Status words inside a reported claim stay complaints.
+                     'The status of my order 20095 says DELIVERED but I never received it.'):
             self.assertFalse(is_order_lookup_request(text), text)
 
 
