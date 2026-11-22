@@ -178,10 +178,12 @@ mapped source rows: 505
 
 ## Rebuild the clean cases in one step (recommended)
 
-`load_clean_cases.py` **clears all enrichment on every run** (PR26 review P1):
-order identity, reporting zones and driver attribution are lost, and the weekly
-views then show `Unknown` for almost every complaint. Two enrichment steps must
-always follow it, in this order:
+`load_clean_cases.py` resets the cleaned cases on every run (PR26 review P1):
+order identity, reporting zones and driver attribution are recomputed from the
+raw workbook alone, dropping the address-town zones and the delivery-backed
+driver enrichment — and the weekly views then show `Unknown` for almost every
+complaint. Two enrichment steps must therefore always follow the loader, in
+this order:
 
 1. `load_clean_cases.py` — full rebuild (the loader).
 2. `populate_clean_zones.py` — client Q03/Q26: reporting zones from the
@@ -194,7 +196,8 @@ always follow it, in this order:
 together and finish with the data health check
 (`database/check_clean_data.py`). Connection settings are read from
 `CAPSTONE_DB_*` in `.env` when no arguments are given; explicit arguments
-always win.
+always win (the same `--host/--port/--user/--password/--database` flags on
+both platforms).
 
 ```bash
 scripts/rebuild_clean_cases.sh
@@ -206,7 +209,8 @@ Windows PowerShell:
 .\scripts\rebuild_clean_cases.ps1
 ```
 
-Or with explicit connection settings:
+Or with explicit connection settings (POSIX prompt; the flags are identical
+for the PowerShell script):
 
 ```bash
 read -rs 'merlion_db_password?Local MySQL password: '
@@ -237,6 +241,8 @@ Driver rows updated: 405
 Resolved clean-case drivers: 462
 Unresolved clean-case drivers: 38
 == verification (database/check_clean_data.py: counts, enrichment, weekly views) ==
+[ok  ] clean_cases: 500 rows (contract 500)
+...
 Data check passed.
 ```
 
@@ -245,6 +251,10 @@ known unknowns from the data quality report — they stay Unknown on purpose
 (client Q26/Q30: keep unknowns visible, never invent an attribution). If the
 driver unresolved count is far higher, the delivery tables were not loaded
 before step 3.
+
+Both scripts exit non-zero when any step fails or the final check fails; the
+checker prints `[FAIL]` lines with fix hints (which populate script to run),
+so a failed verification names its own remedy.
 
 ## Data health check
 
@@ -261,10 +271,11 @@ Standalone (settings from `CAPSTONE_DB_*` in `.env`, or pass the usual flags):
 .venv/bin/python database/check_clean_data.py
 ```
 
-`scripts/start.sh` runs the same check after the database starts
-(`scripts/start_services.py`): a failure stops live-mode startup with the
-hints, demo mode continues with a warning. Use `--skip-data-check` to bypass
-it. Exit codes: 0 healthy, 1 a count check failed, 2 could not connect.
+`scripts/start_services.py` — invoked by **both** launchers (`start.sh` and
+`start.ps1`) — runs the same check after the database starts: a failure stops
+live-mode startup with the hints, demo mode continues with a warning. Use
+`--skip-data-check` to bypass it. Exit codes: 0 healthy, 1 a count check
+failed, 2 could not connect.
 
 ## Verify using SQL
 
