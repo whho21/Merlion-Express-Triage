@@ -37,6 +37,8 @@ const fmtWeekLong = (w) =>
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const num = (n) => (isNum(n) ? n : '—');
 const sgd = (n) => (isNum(n) ? `S$${n.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+// Token counts read in millions once they pass seven figures (e.g. 2.09M tokens).
+const fmtTokens = (n) => (isNum(n) ? (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n.toLocaleString('en-SG')) : '—');
 const addOrNull = (a, b) => (isNum(a) && isNum(b) ? a + b : null);
 
 const SOURCE = featureSource('weekly');
@@ -270,7 +272,7 @@ export default function WeeklyPage() {
               value={isNum(data.totals.model_spend_usd_total) ? `$${data.totals.model_spend_usd_total.toFixed(2)}` : '—'}
               sub={
                 isNum(data.totals.model_spend_usd_total)
-                  ? `${data.totals.model_tokens_total.toLocaleString('en-SG')} tokens · ${data.totals.model_calls_total} calls · this week $${(data.totals.model_spend_usd ?? 0).toFixed(2)}`
+                  ? `${fmtTokens(data.totals.model_tokens_total)} tokens · ${data.totals.model_calls_total.toLocaleString('en-SG')} calls · this week $${(data.totals.model_spend_usd ?? 0).toFixed(2)}`
                   : 'spend log not published'
               }
               tone="neutral"
