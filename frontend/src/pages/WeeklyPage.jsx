@@ -267,7 +267,7 @@ export default function WeeklyPage() {
               value={isNum(data.totals.model_spend_usd) ? `$${data.totals.model_spend_usd.toFixed(2)}` : '—'}
               sub={
                 isNum(data.totals.model_tokens)
-                  ? `${data.totals.model_tokens.toLocaleString('en-SG')} tokens · ${data.totals.model_calls} model calls`
+                  ? `${data.totals.model_tokens.toLocaleString('en-SG')} tokens · ${data.totals.model_calls} calls · to date $${(data.totals.model_spend_usd_total ?? 0).toFixed(2)}`
                   : 'spend log not published'
               }
               tone="neutral"

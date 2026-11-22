@@ -107,6 +107,10 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['totals']['model_tokens'], 1350)
         # [rule] calls counts paid and failed runs: 1 + (1 paid + 1 failed) = 3.
         self.assertEqual(result['totals']['model_calls'], 3)
+        # [rule] to-date totals span the whole log: 0.75 + 9.0, 1350 + 510 tokens, 3 + 1 calls.
+        self.assertEqual(result['totals']['model_spend_usd_total'], 9.75)
+        self.assertEqual(result['totals']['model_tokens_total'], 1860)
+        self.assertEqual(result['totals']['model_calls_total'], 4)
         self.assertIn(['Model spend', result['definitions'][-1][1]][:1][0] and
                       any(d[0] == 'Model spend' for d in result['definitions']), [True])
         self.assertTrue(any('Model spend' in d[0] for d in result['definitions']))
@@ -124,6 +128,9 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertEqual(result['totals']['model_spend_usd'], 0.0)
         self.assertEqual(result['totals']['model_tokens'], 0)
         self.assertEqual(result['totals']['model_calls'], 0)
+        # [rule] to-date figures still carry the log's other weeks.
+        self.assertEqual(result['totals']['model_spend_usd_total'], 3.0)
+        self.assertEqual(result['totals']['model_calls_total'], 1)
 
     def test_model_spend_unpublished_log_stays_null_with_limitation(self):
         import tempfile
@@ -132,6 +139,7 @@ class MySqlWeeklySourceTests(unittest.TestCase):
         self.assertIsNone(result['totals']['model_spend_usd'])
         self.assertIsNone(result['totals']['model_tokens'])
         self.assertIsNone(result['totals']['model_calls'])
+        self.assertIsNone(result['totals']['model_spend_usd_total'])
         self.assertTrue(any('Model spend is not published' in item for item in result['limitations']))
 
     def test_model_spend_log_without_readable_entries_stays_unknown(self):

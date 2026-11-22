@@ -169,6 +169,7 @@ class MySqlWeeklySource:
             return None
         start, end = date.fromisoformat(week_start), date.fromisoformat(week_end)
         spend = tokens = calls = 0
+        total_spend = total_tokens = total_calls = 0
         any_valid = in_week = False
         for line in raw.decode('utf-8', 'replace').splitlines():
             if not line.strip():
@@ -180,21 +181,34 @@ class MySqlWeeklySource:
                 # calendar week; naive timestamps are read as Singapore wall time.
                 day = run_at.astimezone(SGT).date() if run_at.tzinfo else run_at.date()
                 any_valid = True
+                cost = float(entry.get('est_cost_usd') or 0.0)
+                used = int(entry.get('prompt_tokens') or 0) + int(entry.get('completion_tokens') or 0)
+                runs = int(entry.get('paid_calls') or 0) + int(entry.get('failed_calls') or 0)
+                # [rule] the cumulative to-date figures are model spend across all weeks,
+                # so the tile stays meaningful on weeks inside the case-log timeline.
+                total_spend += cost
+                total_tokens += used
+                total_calls += runs
                 if not start <= day <= end:
                     continue
                 in_week = True
-                spend += float(entry.get('est_cost_usd') or 0.0)
-                tokens += int(entry.get('prompt_tokens') or 0) + int(entry.get('completion_tokens') or 0)
-                calls += int(entry.get('paid_calls') or 0) + int(entry.get('failed_calls') or 0)
+                spend += cost
+                tokens += used
+                calls += runs
             except (ValueError, TypeError, KeyError):
                 # [honest] malformed lines are skipped, never guessed into totals.
                 continue
         if not any_valid:
             return None
         if not in_week:
-            # [honest] an active log with no entries this week is a real zero for the week.
-            return {'model_spend_usd': 0.0, 'model_tokens': 0, 'model_calls': 0}
-        return {'model_spend_usd': round(spend, 6), 'model_tokens': tokens, 'model_calls': calls}
+            # [honest] an active log with no entries this week is a real zero for the week;
+            # the to-date totals still carry the whole published log.
+            return {'model_spend_usd': 0.0, 'model_tokens': 0, 'model_calls': 0,
+                    'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
+                    'model_calls_total': total_calls}
+        return {'model_spend_usd': round(spend, 6), 'model_tokens': tokens, 'model_calls': calls,
+                'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
+                'model_calls_total': total_calls}
 
     def result(self, week_start):
         validate_week_start(week_start)
@@ -424,7 +438,9 @@ class MySqlWeeklySource:
         # aggregated outside the MySQL snapshot on purpose (A's artifact, not B's views).
         spend = self._model_spend(week_start, week_end.isoformat())
         # [honest] an unpublished log publishes nulls, never missing keys or zeros.
-        totals.update(spend or {'model_spend_usd': None, 'model_tokens': None, 'model_calls': None})
+        totals.update(spend or {'model_spend_usd': None, 'model_tokens': None, 'model_calls': None,
+                                'model_spend_usd_total': None, 'model_tokens_total': None,
+                                'model_calls_total': None})
         by_resolution = [{'resolution': row['resolution'], 'cases': int(row['cases'])}
                          for row in resolution_rows]
 

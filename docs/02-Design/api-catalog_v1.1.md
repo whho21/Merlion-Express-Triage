@@ -178,7 +178,7 @@ The UI renderer displays source-specific record keys without printing undefined 
 |---|---|
 | `period` | `{week_start, week_end, timezone}`. |
 | `definitions` | `[label, explanation][]`: week, canonical complaint, deduplication, zone derivation, unknown attribution and guide-gap interpretation. |
-| `totals` | `rows_logged`, `complaints`, `duplicates_merged`, `compliments_excluded`, `unknown_zone`, `unknown_driver`, `refunds_sgd`, `vouchers_sgd`, `approvals_needed`, `approvals_missing`, `guide_gaps`, `model_spend_usd`, `model_tokens`, `model_calls`. Unavailable financial/policy metrics are nullable; model spend comes from A's file-backed `spend_log.jsonl` bucketed by the SGT week (not a MySQL input), so an unpublished log stays null. |
+| `totals` | `rows_logged`, `complaints`, `duplicates_merged`, `compliments_excluded`, `unknown_zone`, `unknown_driver`, `refunds_sgd`, `vouchers_sgd`, `approvals_needed`, `approvals_missing`, `guide_gaps`, `model_spend_usd`, `model_tokens`, `model_calls`, `model_spend_usd_total`, `model_tokens_total`, `model_calls_total`. Unavailable financial/policy metrics are nullable; model spend comes from A's file-backed `spend_log.jsonl` bucketed by the SGT week (not a MySQL input), so an unpublished log stays null; the `_total` keys are the cumulative figures across the whole published log. |
 | `by_zone`, `by_driver` | `{zone, complaints}[]`; `{driver_code, complaints, main_zone, top_category}[]`; use stable identities and keep unknown attribution visible. |
 | `by_category`, `by_resolution` | `{category, complaints}[]`; `{resolution, cases}[]`. |
 | `zone_category` | `{zones, categories, rows: {zone, values: number[]}[]}` with aligned axes. |
