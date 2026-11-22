@@ -113,7 +113,7 @@ Embeddings retrieve relevant text; SQL and code establish identities, joins and 
 
 ### Design
 
-![System Design](./merlion-express-technical-architecture_v1.1.drawio.png)
+![System Design](../assets/merlion-express-technical-architecture_v1.1.drawio.png)
 
 ## 5. Frontend screens and API calls
 
