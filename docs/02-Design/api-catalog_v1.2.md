@@ -13,7 +13,7 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 | v0.9.1 | 16 Nov 2026 | First issued catalog (endpoint contracts and proposed tool names); now in `docs/Archive/`. |
 | v1.0 | 17 Nov 2026 | Alignment pass with the 17 Nov handoffs: client answers Q01–Q08, TOOL-05 ownership move to C, HTTP-01–03/06 frontend contract frozen by D. |
 | v1.1 | 20 Nov 2026 | Checkpoint-1 release: live MySQL triage and weekly endpoints, cited evidence, guardrails, error mapping, issues #44–#49 fixes (date cutoff, compliments, paste hygiene, conflicts, Wrong-address resolution), client-rules workbook as configuration. |
-| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log; moved v1.1 to `docs/Archive/`. |
+| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`. |
 
 ## 1. Scope and conventions
 
@@ -293,8 +293,14 @@ nulls their output.
 **Display.** The weekly insights screen aggregates the log by the same Monday–Sunday SGT week rules
 as the complaint counts: `totals.model_spend_usd` / `model_tokens` / `model_calls` for the week plus
 `_total` keys across the whole published log, an on-page definition, and a limitation when the log is
-unpublished — nulls and real zeros, never invented ones. The shared, committed record is
-`docs/04-Testing_Evals/api_spend.md`; the JSONL log itself stays local to each laptop.
+unpublished — nulls and real zeros, never invented ones. Per client requirement, the to-date total
+covers **both sources and shows them separately**: `model_spend_batch_usd` (batch ingestion:
+`extract_images`, `build_index`) and `model_spend_flow_usd` (complaint flow: `answer` phrasing and any
+query-time embeddings); unnamed tools count as complaint flow so a logged run is never lost. The tile
+leads with the to-date total because the paid runs are dated in development weeks, which sit outside
+the case-log timeline the screen covers; tiny-but-real flow costs keep four decimals instead of
+rounding to zero. The shared, committed record is `docs/04-Testing_Evals/api_spend.md`; the JSONL log
+itself stays local to each laptop.
 
 **Known spend gaps.** Query-time API embeddings (`embed_query`, used only when an API embed model is
 adopted under §8) are traced but have no spend entry yet; and cross-owner daily-spend consolidation

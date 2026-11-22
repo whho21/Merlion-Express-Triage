@@ -164,8 +164,9 @@ class MySqlWeeklySource:
 
     def _model_spend(self, week_start, week_end):
         """[trace] aggregate A's model token spend for one SGT week from the file-backed
-        spend log (vision / embedding / answer runs). Returns the totals dict, or None
-        when the log is not published — null on the screen, never an invented zero."""
+        spend log (vision / embedding / answer runs). Returns the totals dict — week
+        figures, to-date figures, and the batch-ingestion / complaint-flow split —
+        or None when the log is not published (null on the screen, never an invented zero)."""
         try:
             raw = self._spend_log_path.read_bytes()[:SPEND_LOG_BYTES]
         except OSError:
@@ -200,6 +201,8 @@ class MySqlWeeklySource:
                 if entry.get('tool') in BATCH_TOOLS:
                     batch_spend += cost
                 else:
+                    # [honest] unknown or unnamed tools count as complaint flow, so the
+                    # published total never loses a logged run to a schema surprise.
                     flow_spend += cost
                 if not start <= day <= end:
                     continue
@@ -488,7 +491,7 @@ class MySqlWeeklySource:
                 ['Guide gaps', 'Confirmed: refunds above S$50 without PN approval (client Q16). To-check counts stay separate (client Q31)'],
                 ['Refunds', 'Parsed logged amounts only; missing or unparseable values are excluded, never counted as zero (B-confirmed, issue #73)'],
                 # [trace] the spend definition travels with the result so the page can show it.
-                ['Model spend', 'Estimated token cost logged by the vision / embedding / answer tools for this SGT week; unpublished log stays null'],
+                ['Model spend', 'Estimated token cost logged by the vision / embedding / answer tools for this SGT week; total covers batch ingestion and complaint flow (shown separately on the tile); unpublished log stays null'],
             ],
             'totals': totals,
             'by_zone': by_zone,

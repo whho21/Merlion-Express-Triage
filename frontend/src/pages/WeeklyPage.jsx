@@ -276,6 +276,9 @@ export default function WeeklyPage() {
               value={isNum(data.totals.model_spend_usd_total) ? `$${data.totals.model_spend_usd_total.toFixed(2)}` : '—'}
               sub={
                 isNum(data.totals.model_spend_usd_total)
+                  // Batch ingestion (extract_images/build_index) and complaint flow
+                  // (answer phrasing, query embeddings) are totalled separately per
+                  // client requirement; tiny-but-real flow costs keep four decimals.
                   ? `${fmtTokens(data.totals.model_tokens_total)} tokens · ${data.totals.model_calls_total.toLocaleString('en-SG')} calls · ingestion ${fmtUsd(data.totals.model_spend_batch_usd)} · complaint flow ${fmtUsd(data.totals.model_spend_flow_usd)}`
                   : 'spend log not published'
               }
