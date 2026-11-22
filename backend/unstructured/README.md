@@ -45,6 +45,21 @@ It never reads a `.env` in a parent folder, so the class key is never spent by a
 `output/unstructured/spend_log.jsonl` and prints the running total against the US$50 team budget; the shared
 record is `docs/04-Testing_Evals/api_spend.md`. First full run (16 Nov): 81 images, about US$0.32.
 
+### `spend_log.jsonl` schema contract (two dependent readers)
+
+Every appended line carries `run_at`, `tool`, `model`, `paid_calls`, `failed_calls`, `cache_hits`,
+`prompt_tokens`, `completion_tokens`, `est_cost_usd`. Two readers outside this package depend on those
+exact keys — **renaming or dropping any of them silently breaks their output** (they skip unknown
+shapes rather than guess):
+
+- `run_log.py` (this package): per-run AI-spend section of the run log.
+- `backend/api_service/weekly.py` (`_model_spend`): the weekly insights screen's "Model spend" tile,
+  which buckets lines by the SGT calendar week of `run_at`. It reads the published default location
+  (`output/unstructured/spend_log.jsonl`); a run with a custom `--out` writes somewhere the weekly
+  reader will not see, so keep publishing to the default path (or update both readers together).
+- Additive fields are safe; the `answer` tool (`backend/api_service/answer.py`) appends to the same
+  log with the same schema.
+
 ## Files
 
 | File | What it does |
