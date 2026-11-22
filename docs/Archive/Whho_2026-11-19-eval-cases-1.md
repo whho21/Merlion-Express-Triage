@@ -6,7 +6,9 @@
     - Ralph (A)
     - Jeffrey Kong (D)
     - John Phang (C)
-- **Topic**:
+- **Topic**: E review of C's HTTP-01–03 eval handoff and the shared runner
+
+> **Status (22 Nov):** ✅ Implemented — both review gaps are fixed in the runner (explicit `scripts.check_sql_provider` preflight and an explicit `recover` action) and the full 26-case run passed with MySQL; C's seeding step is done and confirmed in the D response below.
 
 ## Scope
 Verified seed import of MySQL database dump. Performed rerun check, confirming second run is idempotent.

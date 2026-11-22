@@ -4,6 +4,8 @@
 **Date-Timestamp**: 2026-11-16 (SGT)
 **Topic**: A tasks 5–9 — image extraction, cache, tools for B/C, eval cases, evidence and limits
 
+> **Status (22 Nov):** ✅ Implemented and partly superseded — extraction, cache, tools and telemetry are live; the "no guide / SOURCE_MISSING" state and the 12-case eval count were superseded on 17 Nov (guide ingested; `evals/developer_a_cases.json` now 21 cases), and the consumer next steps below are done.
+
 ## Scope
 
 What B, C and D can use now (all in `backend/unstructured/`, standard library only; how to run: its `README.md`):
@@ -71,7 +73,9 @@ reads are retried. `--dry-run` shows the count before any spend; `--limit 2` is 
 ## Remaining
 
 - Agree contracts §2–§6 with B/C at the 17 Nov sync (task 3); fold A's eval cases into D's runner (task 8).
+  *(22 Nov: done — contracts were frozen and D accepted them; A's cases run via `python -m backend.unstructured.evals`.)*
 - B/C start using the records and tools (task 7). C's shared telemetry contract replaces §6 if different.
+  *(22 Nov: done — C's live complaint service consumes the records and tools, and per-call telemetry lines are written.)*
 
 ## Next Step
 

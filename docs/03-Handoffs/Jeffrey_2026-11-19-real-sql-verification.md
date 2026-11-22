@@ -9,6 +9,8 @@
     - Ralph (A — evidence files, for information)
 - **Topic**: React UI verified against C's live SQL provider; D journey cases rewritten; findings for C
 
+> **Status (22 Nov):** ✅ Findings 1–6 are all resolved on live data (launchers fixed in PRs #81/#82, candidate status, health text, live recommendations, guide ingest, weekly live via PR #75); the 23 Nov pitch storyline remains D's open tasklist item.
+
 ## Scope
 
 PR [#19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19) (merged 18 Nov, commit `41a1ec7`) connected the UI to HTTP-01–03. This handoff records the follow-up check on real data and the documentation updates in this PR. No application code changed.

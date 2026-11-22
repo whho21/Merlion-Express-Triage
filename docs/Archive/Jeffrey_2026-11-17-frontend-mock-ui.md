@@ -6,6 +6,8 @@
 **Topic**: D tasks 2–3 — React triage journey and weekly insights UI on synthetic mock data
 **Branch / PR**: `feature/d-triage-weekly-mock-ui` → `main`, merged as [PR #9](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/9) on 18 Nov
 
+> **Status (22 Nov):** ✅ Implemented — merged as PR #9 on 18 Nov with every Remaining item since resolved (contract confirmed, weekly live via [PR #75](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/75), real-backend checks done 17–19 Nov, client answered the pending questions).
+
 ## Scope
 
 - Replaced the Vite starter page in `frontend/` with the CS Triage Assistant UI. **No new npm dependencies**; charts are small SVG/HTML components.

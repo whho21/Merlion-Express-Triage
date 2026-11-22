@@ -7,7 +7,7 @@ Per-case descriptions of the golden-set cases. The source of truth is
 [complaint_api_http_runner.py](complaint_api_http_runner.py):
 
 ```bash
-python -m evals.complaint_api_http_runner            #   synthetic cases (SQL cases skippef)
+python -m evals.complaint_api_http_runner            #   synthetic cases (SQL cases skipped)
 python -m evals.complaint_api_http_runner --with-sql # all cases (needs seeded MySQL + local evidence)
 ```
 
@@ -20,7 +20,7 @@ python -m evals.complaint_api_http_runner --with-sql # all cases (needs seeded M
 | 1 | Refusal guards | override attempt refused pre-lookup; NRIC never echoed; self-approval refused |
 | 2 | Identity & validation | missing-number clarification; blk 12345 trap; size/blank 422s; 409 resubmit; money-figure never echoed |
 | 3 | Follow-ups | follow-up refusal preserves evidence; unoffered candidate 422; clarify-not-interpret; saved-card answers; honest abstention; size limit |
-| 4 | Recovery & privacy | restart with zero provider calls; unknown session 404; session isolation; pasted text withheld
+| 4 | Recovery & privacy | restart with zero provider calls; unknown session 404; session isolation; pasted text withheld |
 | 5 | Live-SQL | qualified identity; shared-id ambiguity; honest POD absence (Q04); category→guide rule (Q02); no invented rule; gather-once + Q29 referral; live restart |
 
 ---
