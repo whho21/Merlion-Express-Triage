@@ -1,10 +1,19 @@
 # Capstone API catalog
 
-- **Version:** 1.1
+- **Version:** 1.2
 - **Reviewed:** 20 Nov 2026 (SGT) by John; updated 22 Nov 2026 (SGT).
-- **Status:** ✅ Complaint triage and Weekly Insights run live on MySQL with cited evidence, deterministic assessments, guardrails and B's confirmed weekly definitions; answer phrasing is optional.
+- **Status:** ✅ Complaint triage and Weekly Insights run live on MySQL with cited evidence, deterministic assessments, guardrails and B's confirmed weekly definitions; answer phrasing is optional, and model token spend is logged, budgeted and shown weekly (§6.1).
 
 One Python HTTP API connects the React screens to internal SQL, file-backed evidence and RAG services. Existing Python tools are identified separately from the HTTP layer; this document does not claim the demo acceptance checks are complete.
+
+## 0. Version history
+
+| Version | Date (SGT) | Changes |
+|---|---|---|
+| v0.9.1 | 16 Nov 2026 | First issued catalog (endpoint contracts and proposed tool names); now in `docs/Archive/`. |
+| v1.0 | 17 Nov 2026 | Alignment pass with the 17 Nov handoffs: client answers Q01–Q08, TOOL-05 ownership move to C, HTTP-01–03/06 frontend contract frozen by D. |
+| v1.1 | 20 Nov 2026 | Checkpoint-1 release: live MySQL triage and weekly endpoints, cited evidence, guardrails, error mapping, issues #44–#49 fixes (date cutoff, compliments, paste hygiene, conflicts, Wrong-address resolution), client-rules workbook as configuration. |
+| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`. |
 
 ## 1. Scope and conventions
 
@@ -178,7 +187,7 @@ The UI renderer displays source-specific record keys without printing undefined 
 |---|---|
 | `period` | `{week_start, week_end, timezone}`. |
 | `definitions` | `[label, explanation][]`: week, canonical complaint, deduplication, zone derivation, unknown attribution and guide-gap interpretation. |
-| `totals` | `rows_logged`, `complaints`, `duplicates_merged`, `compliments_excluded`, `unknown_zone`, `unknown_driver`, `refunds_sgd`, `vouchers_sgd`, `approvals_needed`, `approvals_missing`, `guide_gaps`. Unavailable financial/policy metrics are nullable. |
+| `totals` | `rows_logged`, `complaints`, `duplicates_merged`, `compliments_excluded`, `unknown_zone`, `unknown_driver`, `refunds_sgd`, `vouchers_sgd`, `approvals_needed`, `approvals_missing`, `guide_gaps`, `model_spend_usd`, `model_tokens`, `model_calls`, `model_spend_usd_total`, `model_tokens_total`, `model_calls_total`, `model_spend_batch_usd`, `model_spend_flow_usd`. Unavailable financial/policy metrics are nullable; model spend comes from A's file-backed `spend_log.jsonl` bucketed by the SGT week (not a MySQL input), so an unpublished log stays null; the `_total` keys are cumulative across the whole published log, and the batch/flow keys split it per client requirement into batch ingestion (`extract_images`, `build_index`) and complaint-flow usage (`answer`, query-time embeddings). |
 | `by_zone`, `by_driver` | `{zone, complaints}[]`; `{driver_code, complaints, main_zone, top_category}[]`; use stable identities and keep unknown attribution visible. |
 | `by_category`, `by_resolution` | `{category, complaints}[]`; `{resolution, cases}[]`. |
 | `zone_category` | `{zones, categories, rows: {zone, values: number[]}[]}` with aligned axes. |
@@ -258,6 +267,44 @@ Image extraction caches by image hash + prompt version + model; unchanged inputs
 | Resolution / escalation | Check COD against recorded amounts and handling rules; never refund the claimed amount without checking. Guide amounts/required evidence govern recommendations; refunds over S$50 and corporate 3+ complaints per month require Head of CX involvement. No operational action is executed. |
 | Identity / personal data | No NRIC-based verification. Keep credentials server-side, remove prohibited identifiers from new session/log records and mask personal fields before answer/embedding/browser exposure. |
 | Traces / spend | Link request/session/tool events with status, latency, model, prompt/index versions, token use, cache state, bounded attempts and safe errors. No raw prompts, queries, images or answers in telemetry. Track cumulative spend without counting cached extraction twice; unknown costs remain unknown. |
+
+### 6.1 Token spend design (budget, logging, display)
+
+The US$50 team-key budget (key sheet, 16 Nov; monitored weekly, HARNESS_CHECKLIST §7) is tracked end
+to end. One module owns the model endpoint: `backend/unstructured/llm.py` holds `TEAM_BUDGET_USD`,
+`PRICES_USD_PER_MTOK` (OpenAI list prices; image tokens count inside `prompt_tokens`) and
+`estimate_cost`, which returns `None` for models without a price on file — unknown costs stay unknown.
+
+**Writers.** Every token-consuming run appends one line to the local, git-ignored
+`output/unstructured/spend_log.jsonl` and per-call lines to `telemetry.jsonl`:
+
+| Tool | Emitter | Tokens recorded |
+|---|---|---|
+| `extract_images` (vision, POD + rate card) | `extract_images.py` → `llm.chat` | per call and per run; cached images are `cache_hits`, free on replay |
+| `build_index` (embeddings, `embed_index`) | `build_index.py` → `llm.embed_texts` | per call and per run; the **local TF-IDF embedder is free** (zero tokens, correctly nothing owed) |
+| `answer` (phrasing, `CAPSTONE_ANSWER_MODEL`) | `backend/api_service/answer.py::log_spend` | per paid run from the response's `usage`; best-effort, never breaks the answer |
+
+**Schema contract.** `backend/unstructured/README.md` pins the spend-log keys
+(`run_at`, `tool`, `model`, `paid_calls`, `failed_calls`, `cache_hits`, `prompt_tokens`,
+`completion_tokens`, `est_cost_usd`); two readers depend on them — `run_log.py` (per-run breakdown)
+and `weekly.py::_model_spend` (the weekly screen). Additive fields are safe; renaming a key silently
+nulls their output.
+
+**Display.** The weekly insights screen aggregates the log by the same Monday–Sunday SGT week rules
+as the complaint counts: `totals.model_spend_usd` / `model_tokens` / `model_calls` for the week plus
+`_total` keys across the whole published log, an on-page definition, and a limitation when the log is
+unpublished — nulls and real zeros, never invented ones. Per client requirement, the to-date total
+covers **both sources and shows them separately**: `model_spend_batch_usd` (batch ingestion:
+`extract_images`, `build_index`) and `model_spend_flow_usd` (complaint flow: `answer` phrasing and any
+query-time embeddings); unnamed tools count as complaint flow so a logged run is never lost. The tile
+leads with the to-date total because the paid runs are dated in development weeks, which sit outside
+the case-log timeline the screen covers; tiny-but-real flow costs keep four decimals instead of
+rounding to zero. The shared, committed record is `docs/04-Testing_Evals/api_spend.md`; the JSONL log
+itself stays local to each laptop.
+
+**Known spend gaps.** Query-time API embeddings (`embed_query`, used only when an API embed model is
+adopted under §8) are traced but have no spend entry yet; and cross-owner daily-spend consolidation
+remains pending (see the telemetry contract row in `contracts_2026-11-16.md`).
 
 ### Known implementation gaps from handoff review
 

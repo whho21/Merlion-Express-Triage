@@ -37,6 +37,10 @@ const fmtWeekLong = (w) =>
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const num = (n) => (isNum(n) ? n : '—');
 const sgd = (n) => (isNum(n) ? `S$${n.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
+// Token counts read in millions once they pass seven figures (e.g. 2.09M tokens).
+const fmtTokens = (n) => (isNum(n) ? (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n.toLocaleString('en-SG')) : '—');
+// Spend keeps four decimals when the figure is real but tiny (complaint-flow usage).
+const fmtUsd = (n) => (isNum(n) ? (n > 0 && n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`) : '—');
 const addOrNull = (a, b) => (isNum(a) && isNum(b) ? a + b : null);
 
 const SOURCE = featureSource('weekly');
@@ -260,6 +264,25 @@ export default function WeeklyPage() {
                     ? 'warn'
                     : 'good'
               }
+            />
+            {/* Model token spend: A's file-backed spend log (api-catalog §6.1).
+                The headline is the whole-log total — the seeded/paid runs sit in
+                development weeks, which are outside the case-log timeline, so the
+                selected complaint week is usually a real $0.00. The split shows the
+                client requirement: total spend from batch ingestion AND the
+                complaint flow. */}
+            <Kpi
+              label="Model spend (to date)"
+              value={isNum(data.totals.model_spend_usd_total) ? `$${data.totals.model_spend_usd_total.toFixed(2)}` : '—'}
+              sub={
+                isNum(data.totals.model_spend_usd_total)
+                  // Batch ingestion (extract_images/build_index) and complaint flow
+                  // (answer phrasing, query embeddings) are totalled separately per
+                  // client requirement; tiny-but-real flow costs keep four decimals.
+                  ? `${fmtTokens(data.totals.model_tokens_total)} tokens · ${data.totals.model_calls_total.toLocaleString('en-SG')} calls · ingestion ${fmtUsd(data.totals.model_spend_batch_usd)} · complaint flow ${fmtUsd(data.totals.model_spend_flow_usd)}`
+                  : 'spend log not published'
+              }
+              tone="neutral"
             />
           </section>
 

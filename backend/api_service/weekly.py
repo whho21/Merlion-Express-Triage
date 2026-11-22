@@ -13,12 +13,18 @@ cases define week coverage, including weeks with only compliments.
 - guide_gaps: confirmed gap = refund above S$50 without PN approval
   (client Q16); still-to-check flags are counted separately (client Q31).
 - Missing inputs leave metrics null; unknown attribution is never a zero.
+- Model spend: the estimated token cost A's tools logged for the week, from the
+  file-backed spend log, split into batch ingestion and complaint-flow usage;
+  an unpublished log stays null, never a zero.
 """
 from __future__ import annotations
 
 import re
 from contextlib import contextmanager, suppress
-from datetime import date, timedelta
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import mysql.connector
 
@@ -26,6 +32,15 @@ from .sql_provider import _config
 
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 WEEK_START_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
+SGT = ZoneInfo('Asia/Singapore')
+# [trace] model token spend is A's file-backed log (output/unstructured/spend_log.jsonl),
+# written by the vision / embedding / answer tools; it is not a MySQL reporting input.
+SPEND_LOG_REL = Path('output') / 'unstructured' / 'spend_log.jsonl'
+# [bound] the spend log is capped like the other published artifacts.
+SPEND_LOG_BYTES = 8_000_000
+# [rule] batch ingestion = the one-off offline runs; everything else (answer phrasing,
+# query-time embeddings) is complaint-flow usage, however small its cost.
+BATCH_TOOLS = frozenset({'extract_images', 'build_index'})
 
 
 class WeeklySourceError(Exception):
@@ -87,8 +102,10 @@ class MySqlWeeklySource:
             return None if has_bucket else 0.0
         return float(total)
 
-    def __init__(self, connection_factory=None):
+    def __init__(self, connection_factory=None, spend_log_path=None):
         self._connection_factory = connection_factory or self._connect
+        # [trace] injectable so tests can redirect the spend log; default is the repo artifact.
+        self._spend_log_path = Path(spend_log_path) if spend_log_path else Path(__file__).resolve().parents[2] / SPEND_LOG_REL
 
     @staticmethod
     def _connect():
@@ -144,6 +161,71 @@ class MySqlWeeklySource:
             """)
             rows = cursor.fetchall()
         return [row['week_start'].isoformat() for row in rows]
+
+    def _model_spend(self, week_start, week_end):
+        """[trace] aggregate A's model token spend for one SGT week from the file-backed
+        spend log (vision / embedding / answer runs). Returns the totals dict — week
+        figures, to-date figures, and the batch-ingestion / complaint-flow split —
+        or None when the log is not published (null on the screen, never an invented zero)."""
+        try:
+            raw = self._spend_log_path.read_bytes()[:SPEND_LOG_BYTES]
+        except OSError:
+            # [honest] an unpublished log is unknown, never a zero.
+            return None
+        start, end = date.fromisoformat(week_start), date.fromisoformat(week_end)
+        spend = tokens = calls = 0
+        total_spend = total_tokens = total_calls = 0
+        # [rule] client requirement: the published total covers BOTH batch ingestion
+        # (one-off vision + embedding runs) and complaint-flow usage (answer phrasing
+        # and any query-time embeddings), so the two sources are totalled separately.
+        batch_spend = flow_spend = 0
+        any_valid = in_week = False
+        for line in raw.decode('utf-8', 'replace').splitlines():
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+                run_at = datetime.fromisoformat(str(entry['run_at']))
+                # [tz] the log is written in UTC (extract_images._now); bucket by the SGT
+                # calendar week; naive timestamps are read as Singapore wall time.
+                day = run_at.astimezone(SGT).date() if run_at.tzinfo else run_at.date()
+                any_valid = True
+                cost = float(entry.get('est_cost_usd') or 0.0)
+                used = int(entry.get('prompt_tokens') or 0) + int(entry.get('completion_tokens') or 0)
+                runs = int(entry.get('paid_calls') or 0) + int(entry.get('failed_calls') or 0)
+                # [rule] the cumulative to-date figures are model spend across all weeks,
+                # so the tile stays meaningful on weeks inside the case-log timeline.
+                total_spend += cost
+                total_tokens += used
+                total_calls += runs
+                if entry.get('tool') in BATCH_TOOLS:
+                    batch_spend += cost
+                else:
+                    # [honest] unknown or unnamed tools count as complaint flow, so the
+                    # published total never loses a logged run to a schema surprise.
+                    flow_spend += cost
+                if not start <= day <= end:
+                    continue
+                in_week = True
+                spend += cost
+                tokens += used
+                calls += runs
+            except (ValueError, TypeError, KeyError):
+                # [honest] malformed lines are skipped, never guessed into totals.
+                continue
+        if not any_valid:
+            return None
+        if not in_week:
+            # [honest] an active log with no entries this week is a real zero for the week;
+            # the to-date totals still carry the whole published log.
+            return {'model_spend_usd': 0.0, 'model_tokens': 0, 'model_calls': 0,
+                    'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
+                    'model_calls_total': total_calls,
+                    'model_spend_batch_usd': round(batch_spend, 6), 'model_spend_flow_usd': round(flow_spend, 6)}
+        return {'model_spend_usd': round(spend, 6), 'model_tokens': tokens, 'model_calls': calls,
+                'model_spend_usd_total': round(total_spend, 6), 'model_tokens_total': total_tokens,
+                'model_calls_total': total_calls,
+                'model_spend_batch_usd': round(batch_spend, 6), 'model_spend_flow_usd': round(flow_spend, 6)}
 
     def result(self, week_start):
         validate_week_start(week_start)
@@ -369,9 +451,28 @@ class MySqlWeeklySource:
             'guide_gaps': confirmed_gaps,
             'guide_gaps_to_check': to_check,
         }
+        # [trace] model token spend joins the published totals; the file-backed log is
+        # aggregated outside the MySQL snapshot on purpose (A's artifact, not B's views).
+        spend = self._model_spend(week_start, week_end.isoformat())
+        # [honest] an unpublished log publishes nulls, never missing keys or zeros.
+        totals.update(spend or {'model_spend_usd': None, 'model_tokens': None, 'model_calls': None,
+                                'model_spend_usd_total': None, 'model_tokens_total': None,
+                                'model_calls_total': None,
+                                'model_spend_batch_usd': None, 'model_spend_flow_usd': None})
         by_resolution = [{'resolution': row['resolution'], 'cases': int(row['cases'])}
                          for row in resolution_rows]
 
+        limitations = [
+            # [honest] limitations travel with the result.
+            'Canonical/deduplication and unresolved identity rules remain under review.',
+            'Guide-gap comparison covers refunds above S$50 only; late/COD/corporate checks stay in guide_gaps_to_check.',
+            'Category counts use the logged category value; the client\'s spelling confirmation (Q15) is pending.',
+        ]
+        if spend is None:
+            # [honest] an unpublished spend log is unknown on the screen, never a zero.
+            limitations.append('Model spend is not published; the token-spend log stays unknown.')
+        else:
+            limitations.append('Model spend covers A\'s logged vision / embedding / answer runs; costs are estimates, not invoices.')
         return {
             'period': {
                 'week_start': week_start,
@@ -389,6 +490,8 @@ class MySqlWeeklySource:
                 ['Resolution', 'Logged resolution: re-deliver, refund, compensate, reject, apology only (client Q13)'],
                 ['Guide gaps', 'Confirmed: refunds above S$50 without PN approval (client Q16). To-check counts stay separate (client Q31)'],
                 ['Refunds', 'Parsed logged amounts only; missing or unparseable values are excluded, never counted as zero (B-confirmed, issue #73)'],
+                # [trace] the spend definition travels with the result so the page can show it.
+                ['Model spend', 'Estimated token cost logged by the vision / embedding / answer tools for this SGT week; total covers batch ingestion and complaint flow (shown separately on the tile); unpublished log stays null'],
             ],
             'totals': totals,
             'by_zone': by_zone,
@@ -397,16 +500,7 @@ class MySqlWeeklySource:
             'by_resolution': by_resolution,
             'zone_category': zone_category,
             'trend': trend,
-            'limitations': [
-                # [honest] limitations travel with the result.
-                'Canonical/deduplication and unresolved identity rules remain under review.',
-                # [honest] the full guide-rule engine (checking every logged resolution
-                # against Resolution Guide v2) is not implemented; only the S$50
-                # approval gap is a confirmed, client-ruled difference (Q16/Q31).
-                'Guide-gap comparison covers refunds above S$50 only; late/COD/corporate checks stay in guide_gaps_to_check.',
-                # [rule] case-log category spellings vary (client Q15); counts are by logged category.
-                'Category counts use the logged category value; the client\'s spelling confirmation (Q15) is pending.',
-            ],
+            'limitations': limitations,
             'citations': [],
             # [honest] no numbered citations: the page's provenance is the definitions
             # array (the counting rules above) plus the limitations — aggregates are

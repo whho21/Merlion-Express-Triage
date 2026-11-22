@@ -1,5 +1,6 @@
 """HTTP-04/05 weekly endpoint tests: unavailable default and fixture source."""
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -57,6 +58,101 @@ class MySqlWeeklySourceTests(unittest.TestCase):
             connection_factory=lambda: FakeWeeklyConnection(cursor)
         )
         self.assertEqual(source.weeks(), ['2026-02-09', '2026-02-16'])
+
+    RECONCILED_CURSOR = None  # built lazily by _reconciled_rows()
+
+    def _reconciled_source(self, spend_log_path=None):
+        cursor = FakeWeeklyCursor([
+            [{'opened_on': '2026-02-16'}],
+            [{'reporting_zone': 'Central', 'complaints': 3},
+             {'reporting_zone': 'Unknown', 'complaints': 2}],
+            [{'driver_code': 'DRV001', 'complaints': 4},
+             {'driver_code': 'Unknown', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'zone': 'Central', 'complaints': 4},
+             {'driver_code': 'Unknown', 'zone': 'Unknown', 'complaints': 1}],
+            [{'driver_code': 'DRV001', 'category': 'late', 'complaints': 4},
+             {'driver_code': 'Unknown', 'category': 'cod_wrong', 'complaints': 1}],
+            [{'week_start': '2026-02-16', 'reporting_zone': 'Central', 'complaints': 3},
+             {'week_start': '2026-02-09', 'reporting_zone': 'East', 'complaints': 2}],
+            [{'zone': 'Central', 'category': 'late', 'complaints': 3},
+             {'zone': 'Unknown', 'category': 'cod_wrong', 'complaints': 2}],
+            [{'resolution': 'Refund', 'cases': 3},
+             {'resolution': 'Apology only', 'cases': 2}],
+            [{'compliments': 1}],
+            [{'rows_logged': 7}],
+            [{'refunds_sgd': 231.16, 'vouchers_sgd': 40, 'approvals_needed': 2,
+              'approvals_missing': 1, 'to_check': 2}],
+        ])
+        return MySqlWeeklySource(connection_factory=lambda: FakeWeeklyConnection(cursor),
+                                 spend_log_path=spend_log_path)
+
+    def test_model_spend_aggregates_the_sgt_week(self, ):
+        import json
+        import tempfile
+        folder = tempfile.mkdtemp()
+        log = Path(folder) / 'spend_log.jsonl'
+        # [tz] the 15th 17:30 UTC run lands on Tue 16 Feb SGT — inside the selected week.
+        entries = [
+            {'run_at': '2026-02-15T17:30:00+00:00', 'tool': 'answer', 'est_cost_usd': 0.5,
+             'prompt_tokens': 1000, 'completion_tokens': 100, 'paid_calls': 1},
+            {'run_at': '2026-02-10T00:00:00+00:00', 'tool': 'extract_images', 'est_cost_usd': 9.0,
+             'prompt_tokens': 500, 'completion_tokens': 10, 'paid_calls': 1},
+            {'run_at': '2026-02-19T00:00:00+08:00', 'tool': 'build_index', 'est_cost_usd': 0.25,
+             'prompt_tokens': 200, 'completion_tokens': 50, 'paid_calls': 1, 'failed_calls': 1},
+            'not json at all',
+        ]
+        log.write_text('\n'.join(json.dumps(e) if isinstance(e, dict) else e for e in entries) + '\n')
+        result = self._reconciled_source(spend_log_path=str(log)).result('2026-02-16')
+        self.assertEqual(result['totals']['model_spend_usd'], 0.75)
+        self.assertEqual(result['totals']['model_tokens'], 1350)
+        # [rule] calls counts paid and failed runs: 1 + (1 paid + 1 failed) = 3.
+        self.assertEqual(result['totals']['model_calls'], 3)
+        # [rule] to-date totals span the whole log: 0.75 + 9.0, 1350 + 510 tokens, 3 + 1 calls.
+        self.assertEqual(result['totals']['model_spend_usd_total'], 9.75)
+        self.assertEqual(result['totals']['model_tokens_total'], 1860)
+        self.assertEqual(result['totals']['model_calls_total'], 4)
+        # [rule] the split covers both sources: batch ingestion 9.0 + 0.25, complaint flow 0.5.
+        self.assertEqual(result['totals']['model_spend_batch_usd'], 9.25)
+        self.assertEqual(result['totals']['model_spend_flow_usd'], 0.5)
+        self.assertIn(['Model spend', result['definitions'][-1][1]][:1][0] and
+                      any(d[0] == 'Model spend' for d in result['definitions']), [True])
+        self.assertTrue(any('Model spend' in d[0] for d in result['definitions']))
+        self.assertFalse(any('Model spend is not published' in item for item in result['limitations']))
+        self.assertTrue(any('estimates, not invoices' in item for item in result['limitations']))
+
+    def test_model_spend_active_log_with_no_week_entries_is_a_real_zero(self):
+        import json
+        import tempfile
+        folder = tempfile.mkdtemp()
+        log = Path(folder) / 'spend_log.jsonl'
+        log.write_text(json.dumps({'run_at': '2026-02-02T00:00:00+00:00', 'est_cost_usd': 3.0,
+                                   'prompt_tokens': 10, 'completion_tokens': 1, 'paid_calls': 1}) + '\n')
+        result = self._reconciled_source(spend_log_path=str(log)).result('2026-02-16')
+        self.assertEqual(result['totals']['model_spend_usd'], 0.0)
+        self.assertEqual(result['totals']['model_tokens'], 0)
+        self.assertEqual(result['totals']['model_calls'], 0)
+        # [rule] to-date figures still carry the log's other weeks.
+        self.assertEqual(result['totals']['model_spend_usd_total'], 3.0)
+        self.assertEqual(result['totals']['model_calls_total'], 1)
+
+    def test_model_spend_unpublished_log_stays_null_with_limitation(self):
+        import tempfile
+        folder = tempfile.mkdtemp()
+        result = self._reconciled_source(spend_log_path=str(Path(folder) / 'absent.jsonl')).result('2026-02-16')
+        self.assertIsNone(result['totals']['model_spend_usd'])
+        self.assertIsNone(result['totals']['model_tokens'])
+        self.assertIsNone(result['totals']['model_calls'])
+        self.assertIsNone(result['totals']['model_spend_usd_total'])
+        self.assertTrue(any('Model spend is not published' in item for item in result['limitations']))
+
+    def test_model_spend_log_without_readable_entries_stays_unknown(self):
+        import tempfile
+        folder = tempfile.mkdtemp()
+        log = Path(folder) / 'spend_log.jsonl'
+        log.write_text('not json\nstill not json\n')
+        result = self._reconciled_source(spend_log_path=str(log)).result('2026-02-16')
+        self.assertIsNone(result['totals']['model_spend_usd'])
+        self.assertTrue(any('Model spend is not published' in item for item in result['limitations']))
 
     def test_result_reconciles_zone_and_driver_totals(self):
         cursor = FakeWeeklyCursor([
