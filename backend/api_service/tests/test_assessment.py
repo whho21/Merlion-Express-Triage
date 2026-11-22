@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 from backend.api_service.app import create_app
 from backend.api_service.tests.test_api import Provider
@@ -52,6 +54,41 @@ def test_answer_disabled_without_explicit_model(monkeypatch):
     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic')
     monkeypatch.setattr(answer.urllib.request, 'urlopen', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('network')))
     assert answer.select_answer('apology') == answer.PHRASES['apology'][0]
+
+
+def test_answer_logs_spend_with_usage(tmp_path, monkeypatch):
+    from backend.api_service import answer
+    log = tmp_path / 'spend_log.jsonl'
+    monkeypatch.setattr(answer, 'SPEND_LOG', log)
+    monkeypatch.setenv('CAPSTONE_ANSWER_MODEL', 'gpt-4o-mini')
+    monkeypatch.setenv('OPENAI_API_KEY', 'synthetic')
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, limit):
+            return json.dumps({'choices': [{'message': {'content': 'A'}}],
+                               'usage': {'prompt_tokens': 21, 'completion_tokens': 3}}).encode()
+    monkeypatch.setattr(answer.urllib.request, 'urlopen', lambda *a, **kw: Response())
+    assert answer.select_answer('apology') == answer.PHRASES['apology'][0]
+    rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    assert rows and rows[0]['tool'] == 'answer' and rows[0]['model'] == 'gpt-4o-mini'
+    assert rows[0]['prompt_tokens'] == 21 and rows[0]['completion_tokens'] == 3
+    assert rows[0]['est_cost_usd'] is not None
+
+
+def test_answer_without_usage_logs_nothing(tmp_path, monkeypatch):
+    from backend.api_service import answer
+    log = tmp_path / 'spend_log.jsonl'
+    monkeypatch.setattr(answer, 'SPEND_LOG', log)
+    monkeypatch.setenv('CAPSTONE_ANSWER_MODEL', 'synthetic-model')
+    monkeypatch.setenv('OPENAI_API_KEY', 'synthetic')
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, limit): return b'{"choices":[{"message":{"content":"invented advice"}}]}'
+    monkeypatch.setattr(answer.urllib.request, 'urlopen', lambda *a, **kw: Response())
+    assert answer.select_answer('apology') == answer.PHRASES['apology'][0]
+    assert not log.exists()
 
 
 def test_answer_sends_only_allowlisted_decision_and_rejects_changed_output(monkeypatch):

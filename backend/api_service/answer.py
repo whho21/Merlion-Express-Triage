@@ -19,6 +19,25 @@ PHRASES = {
 }
 
 
+# [trace] every answered call is recorded to the local spend log (best effort);
+# the path is a module attribute so tests can redirect it.
+SPEND_LOG = Path(__file__).resolve().parents[2] / 'output' / 'unstructured' / 'spend_log.jsonl'
+
+
+def log_spend(model, usage):
+    """Record this answered call's token usage to SPEND_LOG; never raises."""
+    if not isinstance(usage, dict) or not isinstance(usage.get('prompt_tokens'), int):
+        return None  # test fakes and malformed replies carry no usage — nothing to log
+    try:
+        from collections import Counter
+        from backend.unstructured.extract_images import record_spend
+        counts = Counter(prompt_tokens=int(usage['prompt_tokens']),
+                         completion_tokens=int(usage.get('completion_tokens') or 0))
+        return record_spend(SPEND_LOG.parent, model, counts, tool='answer')
+    except Exception:  # [honest] spend logging must never break the answer
+        return None
+
+
 def select_answer(outcome):
     phrases = PHRASES.get(outcome)
     if phrases is None:
@@ -42,7 +61,10 @@ def select_answer(outcome):
         # [bound] oversized model output is discarded for the deterministic phrase.
         if len(body) > 4096:
             return fallback
-        token = json.loads(body)['choices'][0]['message']['content']
+        parsed = json.loads(body)
+        # [trace] record the token usage of every real model call.
+        log_spend(model, parsed.get('usage'))
+        token = parsed['choices'][0]['message']['content']
         return phrases[1] if token == 'B' else fallback
     # [guard] any model failure keeps the deterministic fallback phrase.
     except Exception:
