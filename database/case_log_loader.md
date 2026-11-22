@@ -189,12 +189,21 @@ always follow it, in this order:
 3. `populate_clean_identity.py` — client Q18: driver attribution from the
    latest delivery, not the hand-typed case-log `Driver` column.
 
-`scripts/rebuild_clean_cases.sh` runs the three steps together and prints the
-verification counts. Connection settings are read from `CAPSTONE_DB_*` in
-`.env` when no arguments are given; explicit arguments always win.
+`scripts/rebuild_clean_cases.sh` (macOS/Linux/WSL) and
+`scripts\rebuild_clean_cases.ps1` (Windows PowerShell) run the three steps
+together and finish with the data health check
+(`database/check_clean_data.py`). Connection settings are read from
+`CAPSTONE_DB_*` in `.env` when no arguments are given; explicit arguments
+always win.
 
 ```bash
 scripts/rebuild_clean_cases.sh
+```
+
+Windows PowerShell:
+
+```powershell
+.\scripts\rebuild_clean_cases.ps1
 ```
 
 Or with explicit connection settings:
@@ -227,6 +236,8 @@ Address zones unresolved: 5
 Driver rows updated: 405
 Resolved clean-case drivers: 462
 Unresolved clean-case drivers: 38
+== verification (database/check_clean_data.py: counts, enrichment, weekly views) ==
+Data check passed.
 ```
 
 `Address zones unresolved: 5` and `Unresolved clean-case drivers: 38` are the
