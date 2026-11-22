@@ -4,7 +4,7 @@
 
 **Scope:** Unstructured sources, OCR, chunking, embedding/indexing and retrieval
 
-**Updated:** 17 Nov 2026 (SGT) — statuses by Ralph with evidence. Source of truth: [team plan v0.5](Capstone_TEAM_PLAN_v0.5.md).
+**Updated:** 17 Nov 2026 (SGT) — statuses by Ralph with evidence. Source of truth: [team plan v0.6](Capstone_TEAM_PLAN_v0.6.md).
 
 Status: ⏳ planned, 🚧 in progress, ✅ verified complete, 🙅 cancelled. Mark complete only with a PR/evidence link and an executed acceptance check. Initial audit observations do not establish that this owner's implementation is complete. Each owner verifies local data, supplies cases, fixes their own component and writes developer-reviewed dependent-work handoffs. Client data and secrets stay outside Git.
 

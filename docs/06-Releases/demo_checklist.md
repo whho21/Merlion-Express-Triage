@@ -1,6 +1,6 @@
 # Demo checklist and runbook
 
-**Owner:** E/Ho Wai Hong; C/John supplies backend recovery, technical Q&A and submission coordination; D/Jeffrey leads pitch deck, business narrative, UI storyline and client-facing presentation; A/B supply source/data checks. **Status:** Planned checks, not executed evidence. Dates are SGT; see [v0.5 plan](../01-Plans_Status/Capstone_TEAM_PLAN_v0.5.md).
+**Owner:** E/Ho Wai Hong; C/John supplies backend recovery, technical Q&A and submission coordination; D/Jeffrey leads pitch deck, business narrative, UI storyline and client-facing presentation; A/B supply source/data checks. **Status:** Planned checks, not executed evidence. Dates are SGT; see [v0.6 plan](../01-Plans_Status/Capstone_TEAM_PLAN_v0.6.md).
 
 - [ ] Record actual startup/health commands and verify on the demo laptop using [SQL seeding guide](../../database/createdb_seed_sql_data.md); do not re-import destructively during a live session.
 - [ ] Demonstrate complaint → resolved order or clarification → cited evidence → policy-backed recommendation or honest abstention.

@@ -1,18 +1,18 @@
 # Capstone API catalog
 
 - **Version:** 1.1
-- **Reviewed:** 20 Nov 2026 (SGT) by John.
-- **Status:** ✅ Complaint triage uses MySQL, cited evidence and deterministic assessments, with paste hygiene, compliment handling, conflict warnings, identity confirmation and corporate-escalation checks wired. Weekly Insights uses MySQL when its reporting inputs pass readiness checks, and answer phrasing is optional.
+- **Reviewed:** 20 Nov 2026 (SGT) by John; updated 22 Nov 2026 (SGT).
+- **Status:** ✅ Complaint triage and Weekly Insights run live on MySQL with cited evidence, deterministic assessments, guardrails and B's confirmed weekly definitions; answer phrasing is optional.
 
-One Python HTTP API connects the React screens to internal SQL, file-backed evidence and RAG services. Existing Python tools are identified separately from proposed interfaces; this document does not claim the backend or demo acceptance checks are complete.
+One Python HTTP API connects the React screens to internal SQL, file-backed evidence and RAG services. Existing Python tools are identified separately from the HTTP layer; this document does not claim the demo acceptance checks are complete.
 
 ## 1. Scope and conventions
 
 | Boundary | Release design |
 |---|---|
-| Browser → backend | Six JSON endpoint contracts under `/api`; one FastAPI + Pydantic + Uvicorn service with pinned runtime requirements. Six endpoints are implemented; the weekly pair runs behind an injectable weekly source whose default is unavailable until B's reviewed aggregates land. |
+| Browser → backend | Six JSON endpoint contracts under `/api`; one FastAPI + Pydantic + Uvicorn service with pinned runtime requirements. Six endpoints are implemented and live; the weekly pair reads B's reviewed MySQL aggregates after a readiness check. |
 | Backend → data services | Python function calls for identity, SQL/GPS, evidence retrieval, rates and policy. Internal tools are not additional browser endpoints. |
-| Complaint orchestration | FastAPI routes call explicit Python service functions and persist completed turns in SQLite. Build and verify the first cited flow with this approach. LangGraph is a deferred internal design option. See the [complaint workflow decision](architecture_overall_v1.0.md#complaint-workflow-decision). |
+| Complaint orchestration | FastAPI routes call explicit Python service functions and persist completed turns in SQLite; the first cited flow is built and verified on this approach. LangGraph is a deferred internal design option. See the [complaint workflow decision](architecture_overall_v1.0.md#complaint-workflow-decision). |
 | Preparation | Separate commands for initial database creation/seeding, case transformation, image/text ingestion and index publication. HTTP requests never trigger dataset reloads or paid image extraction. |
 | Storage | MySQL operational/case tables and weekly views; four JSONL evidence files; GPS/reference files; optional semantic index; implemented local SQLite sessions. |
 | Deployment | Local assessed demo. Authentication is not implemented; session IDs identify conversations, not authenticated users. Public access and user-access controls require a separate design. |
@@ -27,16 +27,16 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 
 ## 2. HTTP endpoint catalog
 
-The complaint submission, session messages, session retrieval and health handlers are implemented. The default app returns an explicit unavailable error for structured lookup. Use C's MySQL provider entry point for live triage. After identity resolution, the service gathers cached A POD/policy evidence and abstains from unsupported recommendations. The weekly handlers use an injectable source. The default returns an empty week list and a 503 for a specific week. An evals fixture supplies the response shape for demos. Five contracts have frontend call functions. Health is declared in the route map and has no current screen caller.
+The complaint submission, session messages, session retrieval, health and cited-image handlers are implemented. Use C's MySQL provider entry point for live triage; after identity resolution, the service gathers cached A POD/policy evidence and abstains from unsupported recommendations. The weekly handlers read the live MySQL source after a readiness check, with an injectable unavailable/fixture source for tests and demos. Five contracts have frontend call functions; health is declared in the route map and has no current screen caller.
 
 | ID | Method and path | Request | Response / purpose | Code status |
 |---|---|---|---|---|
-| HTTP-01 | `POST /api/complaints` | `{email_text, session_id?}` | `ComplaintResult`; start triage, resolve candidates, gather evidence and recommend/clarify/abstain. | ✅ Live with cited order, delivery, GPS, POD, guide, email and rate evidence; paste hygiene, compliment handling, conflict warnings, identity confirmation and corporate-escalation checks are wired. Supported policy decisions cover late-delivery resolutions, trace referrals and Wrong-address rejects, with logged client handling shown when it disagrees. |
+| HTTP-01 | `POST /api/complaints` | `{email_text, session_id?}` | `ComplaintResult`; start triage, resolve candidates, gather evidence and recommend/clarify/abstain. | ✅ Live with cited order, delivery, GPS, POD, guide, email and rate evidence; paste hygiene, compliment handling, conflict warnings, identity confirmation and corporate-escalation checks are wired. Supported policy decisions cover late-delivery resolutions, trace referrals, Wrong-address rejects, verified COD-overcharge refunds and the re-deliver/item-missing/damaged guide outcomes, with logged client handling shown when it disagrees. |
 | HTTP-02 | `POST /api/sessions/{session_id}/messages` | `{message?, selected_candidate?}` | `ComplaintResult`; continue the same complaint or select a candidate. | ✅ Live with MySQL candidate revalidation and SQLite session updates. Follow-ups use saved evidence and decisions with optional model phrasing. |
 | HTTP-03 | `GET /api/sessions/{session_id}` | Path session ID | `ComplaintResult` plus `messages`, `recovered: true`; recover saved state. | ✅ Live with SQLite recovery of the saved result and sanitised message history. |
 | HTTP-04 | `GET /api/weekly/weeks` | None | `{weeks: string[], timezone: "Asia/Singapore", synthetic?: boolean}`; ascending available week starts. | ✅ The live endpoint lists weeks represented by dated canonical cases in MySQL. It returns `503 DEPENDENCY_UNAVAILABLE` if the reporting inputs are unavailable. |
-| HTTP-05 | `GET /api/weekly?week_start=YYYY-MM-DD` | Required query date | `WeeklyResult`; canonical complaint counts, trends, attribution and policy gaps. | ✅ The live endpoint returns MySQL complaint totals and zone and driver breakdowns. It returns `404 NO_DATA` outside the published case coverage. |
-| HTTP-06 | `GET /api/health` | None | Proposed health/readiness result; safe dependency and feature availability, without paid model probes. | ✅ Live launcher check with configured feature flags and an overall `degraded` status. No frontend screen calls it. |
+| HTTP-05 | `GET /api/weekly?week_start=YYYY-MM-DD` | Required query date | `WeeklyResult`; canonical complaint counts, trends, attribution and policy gaps. | ✅ The live endpoint returns MySQL totals with zone/driver/category/resolution breakdowns, a 12-week trend and money/approval/guide-gap metrics. It returns `404 NO_DATA` outside the published case coverage. |
+| HTTP-06 | `GET /api/health` | None | Health/readiness result; safe dependency and feature availability, without paid model probes. | ✅ Live launcher check with configured feature flags and an overall `degraded` status. No frontend screen calls it. |
 
 ### HTTP-01 — submit a complaint
 
@@ -92,13 +92,13 @@ The current UI chooses the last entry from HTTP-04 and then calls HTTP-05. Retur
 {"weeks":["2026-05-18","2026-05-25"],"timezone":"Asia/Singapore","synthetic":false}
 ```
 
-The proposed week is Monday–Sunday SGT by complaint Date Opened, subject to final reporting agreement. Derive totals from published canonical cases and the driver/zone views, retaining unknown attribution and duplicate exclusions; do not substitute email counts. A valid covered week with zero complaints returns zero complaint counts; a week outside published coverage returns `404 NO_DATA`. Unavailable calculations return explicit limitations and nullable metrics, not invented zeros.
+The week is Monday–Sunday SGT by complaint Date Opened, per B's confirmed definitions (client Q03/Q23). Derive totals from published canonical cases and the driver/zone views, retaining unknown attribution and duplicate exclusions; do not substitute email counts. A valid covered week with zero complaints returns zero complaint counts; a week outside published coverage returns `404 NO_DATA`. Unavailable calculations return explicit limitations and nullable metrics, not invented zeros.
 
 ### HTTP-06 — health/readiness
 
-Proposed fields: `request_id`, `status` (`ok`, `degraded`, `failed`), safe dependency states and per-feature availability for `triage`, `weekly`, `sessions` and semantic retrieval. A disabled optional semantic index is distinct from a failed dependency. Use `200` for healthy/degraded service with usable features and `503` when the application cannot serve its core features; never expose credentials, raw database exceptions or client records.
+Fields: `request_id`, `status` (`ok`, `degraded`, `failed`), safe dependency states and per-feature availability for `triage`, `weekly`, `sessions` and semantic retrieval. A disabled optional semantic index is distinct from a failed dependency. Use `200` for healthy/degraded service with usable features and `503` when the application cannot serve its core features; never expose credentials, raw database exceptions or client records.
 
-Health currently exposes per-feature flags: sessions are available; triage reflects whether a structured provider is configured; weekly and semantic retrieval remain unavailable. This configuration signal is not a live dependency probe or proof of completed resolution assessment. D's per-feature configuration/profile changes remain pending. Health checks must not pay for image extraction, embeddings or answer generation.
+Health currently exposes per-feature flags: sessions are available; triage and weekly reflect whether the structured provider and reporting source are configured, and semantic retrieval reflects the optional local index. This configuration signal is not a live dependency probe or proof of completed resolution assessment. Health checks must not pay for image extraction, embeddings or answer generation.
 
 ## 3. Shared response contracts
 
@@ -114,7 +114,7 @@ Keep fields stable for the existing renderer: absent objects are `null`, collect
 | `candidates` | `{system_version, order_id, created, status, zone, postal_code, evidence_for, citations}[]`; customer is withheld; a valid six-digit postal code is masked to its first two digits followed by four asterisks, and zone is derived from the reviewed address-town mapping. Unknown values are null. |
 | `clarification` | Nullable `{question, hint}`; no arbitrary candidate selection. |
 | `evidence` | `{key, title, status, summary, facts: [string, string][], citations}[]`; keys include `delivery`, `pod`, `gps`, `rate`, `policy`. |
-| GPS evidence fields | Optional `gps: {t: string, dist: number}[]`, `deliveredAt`, `note`; proposed `dist` is metres and display times are SGT. Keep raw epoch, normalisation and source lines in tool provenance. Confirm distance derivation before plotting. |
+| GPS evidence fields | Optional `gps: {t: string, dist: number}[]`, `deliveredAt`, `note`; proposed `dist` is metres and display times are SGT under the client-authorised conversion plus +8 h shift (Q09). Keep raw epoch, normalisation and source lines in tool provenance. Confirm distance derivation before plotting. |
 | `conflicts` | `{field, values: {value, source, citation}[], note}[]`; show both cited observations, without silently picking one. |
 | `recommendation` | Nullable `{action, amount_sgd, summary, rationale, approval_required, approver, citations}`. Action: `Refund`, `Re-deliver`, `Reject`, `Apology only`, `Compensate`. Escalation is descriptive; no execution endpoint. |
 | `referral` | Nullable `{summary, citations}` for a cited customer-service trace referral. |
@@ -128,7 +128,7 @@ Keep fields stable for the existing renderer: absent objects are `null`, collect
 
 ### 3.2 Status and error handling
 
-HTTP status describes request handling; body `status` describes the complaint outcome. The HTTP error mapping below is a **proposed extension** to the draft consumer contract.
+HTTP status describes request handling; body `status` describes the complaint outcome. The HTTP error mapping below extends the draft consumer contract and is implemented.
 
 | Domain status | Meaning / UI treatment |
 |---|---|
@@ -170,7 +170,7 @@ Public shape: `{n, source_id, type, ref, locator, record_key, label?}`. `n` is t
 | Rate | Original card plus `row:<zone>/col:<band>` and applicability authority. |
 | GPS / case workbook | Original file plus line or sheet/row; retain raw/normalised timestamp and transformation references. |
 
-The existing citation renderer assumes every non-null record key is an order pair; extend it to display source-specific keys without printing undefined values. Current UI citation links point to the on-page source list, not a file-download endpoint. Source-root mapping must resolve logical refs to actual local evidence for verification. An inline original-image/download API is an open extension; do not treat `ref` as a browser URL or expose arbitrary filesystem paths.
+The UI renderer displays source-specific record keys without printing undefined values, and cited images open from the Sources list through `/api/images/{ref}?session_id=…`, which only serves images the saved session actually cites under a contained root. Do not treat `ref` as a browser URL or expose arbitrary filesystem paths.
 
 ### 3.4 WeeklyResult
 
@@ -185,22 +185,22 @@ The existing citation renderer assumes every non-null record key is an order pai
 | `trend` | `{week_start, total, by_zone}[]`; UI draft requests a 12-week trend, limited to known coverage and with limitations stated. |
 | `limitations`, `citations` | Missing-input/calculation notes and verifiable case/SQL/rule lineage. |
 
-Operations zones are North, North-East, East, Central and West, plus Unknown for unresolved attribution. Pricing zones are separate. Compare historical agent resolutions with guide v2; do not change historical actions. Unknown approvals/gaps must remain distinguishable from confirmed compliant/noncompliant outcomes. Nullable metrics, empty lists and insufficient-evidence states need frontend handling before live integration; the current fixtures assume complete numeric metrics.
+Operations zones are North, North-East, East, Central and West, plus Unknown for unresolved attribution. Pricing zones are separate. Compare historical agent resolutions with guide v2; do not change historical actions. Unknown approvals/gaps must remain distinguishable from confirmed compliant/noncompliant outcomes. Nullable metrics, empty lists and insufficient-evidence states are handled by the live weekly page; the synthetic fixture still assumes complete numeric metrics.
 
 ## 4. Internal Python tool catalog
 
-These run inside the backend. Existing callable signatures come from source; newly named services below are proposed interfaces rather than implemented functions.
+These run inside the backend; the callable signatures below come from implemented source.
 
 ### 4.1 Existing unstructured tools
 
 | ID | Callable | Input / output and limits | Code status |
 |---|---|---|---|
 | TOOL-01 | `search.search_emails(query="", order_number=None, *, top_k=5, out_dir=...)` | Keyword/synonym ranking over `emails.jsonl`; optional exact order-number filter. Hits: `text`, `score`, `category`, `is_complaint`, `received_at`, `order_numbers`, citation. Returns original, unmasked snippets. | ✅ Live triage retrieves related emails with verified composite order identity and source locators. Email text remains outside the response and model input. |
-| TOOL-02 | `search.search_policy(query="", effective_date=None, *, category=None, top_k=5, out_dir=...)` | `policy_chunks.jsonl` guide hits: `text`, `score`, `heading`, `fields`, `guide_version`, `authority`, citation. Category maps to the rule; the client applies guide v2 to every case, so date is not a historical-version filter. | ✅ Live triage reads A’s cached guide through exact-category lookup. The category-plus-query gap remains. |
+| TOOL-02 | `search.search_policy(query="", effective_date=None, *, category=None, top_k=5, out_dir=...)` | `policy_chunks.jsonl` guide hits: `text`, `score`, `heading`, `fields`, `guide_version`, `authority`, citation. Category maps to the rule; the client applies guide v2 to every case, so date is not a historical-version filter. | ✅ Live triage reads A’s cached guide through exact-category lookup, then ranks within the category pool using the query. |
 | TOOL-03 | `pod.find_pod(records, source_system, order_id)` | Caller loads published `pod_records.jsonl`; exact system/order lookup returns extracted fields, confidence, flags, source and SQL validation. Never reuse a v1 scan for a v2 order. | ✅ Live triage calls A’s cached POD lookup through TOOL-08. The upstream status and wording gap remains. |
 | TOOL-04 | `ratecard.lookup_rate(cards, *, zone, weight_kg, on_date)` | Caller loads `rate_cards.jsonl`; returns base standard price, band, currency, pre-GST flag, mapped price zone, retrospective flag, notes and cell citation. It is not the complete charge/refund calculation. | ✅ Live triage checks the applicable rate-card row against verified order inputs and image lineage. Authorised retrospective lookup respects card expiry. |
 
-Modules are under [`backend/unstructured/`](../../backend/unstructured/README.md). Tools read cached evidence at request time. Free-text search can use A's FAISS index with local embeddings and keyword fallback. The current complaint adapter calls the exact policy category path. The broader complaint retrieval stage (TOOL-11) remains pending. Point `out_dir` and loaded records at the published batch.
+Modules are under [`backend/unstructured/`](../../backend/unstructured/README.md). Tools read cached evidence at request time. Free-text search can use A's FAISS index with local embeddings and keyword fallback. The current complaint adapter calls the exact policy category path. Point `out_dir` and loaded records at the published batch.
 
 Existing envelope:
 
@@ -212,24 +212,24 @@ Existing envelope:
 
 Search errors include `INDEX_MISSING`, `SOURCE_MISSING`, `EMPTY_SOURCE` or a parser/format error surfaced by the manifest. Missing files, failed extraction, no matching record and no policy rule are different states. In particular, a compliment with no policy rule returns `not_found`; a missing guide/index returns `failed`.
 
-### 4.2 Proposed structured and RAG services
+### 4.2 Structured and RAG services
 
-Names/arguments in this table are proposed; their implementation can change behind the six HTTP contracts. Return cited records or the shared tool envelope, with `ambiguous` supported for unresolved identities/rates.
+Names/arguments in this table come from the implemented source and can evolve behind the six HTTP contracts. Return cited records or the shared tool envelope, with `ambiguous` supported for unresolved identities/rates.
 
-| ID | Service / proposed inputs | Result / responsibility | Code status |
+| ID | Service / inputs | Result / responsibility | Code status |
 |---|---|---|---|
 | TOOL-05 | `resolve_order(order_number, received_at, system_hint=None, contact_context=None)` | Candidate list or verified composite identity; exclude orders created after the complaint and preserve reasons. Contact/case-log links are evidence, not automatic matches. | ✅ Live MySQL order resolution and candidate revalidation are wired, gated by the complaint date, complaint-record identity and the one-email-per-box paste check. Candidate responses include an operations zone and masked postal code where available. |
 | TOOL-06 | `get_delivery_history(system_version, order_id)` | Latest exported attempt with delivery/driver citations; retain the established service name but explicitly state that earlier attempts/counts are unavailable. | ✅ Live triage shows the latest exported MySQL delivery event for the verified composite order. The export covers a single event per order. |
-| TOOL-07 | `get_gps_window(driver_id, start_utc, end_utc)` | Cited driver/time pings with raw epoch, normalised time and alignment assumptions; distance requires a supported location reference. | ✅ Live triage checks same-driver GPS pings using the team’s conditional time alignment and cites the source line. The distance timeline requires verified destination coordinates. |
+| TOOL-07 | `get_gps_window(driver_id, start_utc, end_utc)` | Cited driver/time pings with raw epoch, normalised time and the client-authorised +8 h alignment (Q09); distance requires a supported location reference. | ✅ Live triage compares same-driver GPS pings under the client-authorised +8 h shift (Q09 — the team's finding, not vendor-confirmed) and cites the source line. The distance timeline requires verified destination coordinates. |
 | TOOL-08 | `get_pod(system_version, order_id)` | File-loading/identity adapter over TOOL-03; preserve extraction failure, identity conflicts and source locators. | ✅ Live triage reads cached POD records for the verified order and checks source hashes. |
-| TOOL-09 | `get_rate(system_version, order_id, on_date)` | TOOL-04 plus reviewed town/price mapping, standard service, CBD timing, calendar checks, GST and applicable COD fees. Return a calculation breakdown and missing inputs; calculated charges are not verified amounts paid. | 🚧 Live calculation covers the base charge, applicable CBD surcharge and GST, with a holiday check. Cash collected and repeat-attempt fees remain unverified. |
-| TOOL-10 | `weekly_complaints(week_start)` | `WeeklyResult` from published canonical cases, member lineage and weekly SQL views. Prepare source-backed guide-gap metrics only where facts permit. | ✅ The live MySQL reader returns complaint totals, unknown attribution counts, and zone and driver breakdowns from one read-only snapshot. Other weekly metrics, trends, and citations remain pending. |
+| TOOL-09 | `get_rate(system_version, order_id, on_date)` | TOOL-04 plus reviewed town/price mapping, standard service, CBD timing, calendar checks, GST and applicable COD fees. Return a calculation breakdown and missing inputs; calculated charges are not verified amounts paid. | ✅ Live calculation covers the base charge, CBD surcharge, GST, holiday checks and the COD handling fee; repeat-attempt counts stay unavailable (client Q04). |
+| TOOL-10 | `weekly_complaints(week_start)` | `WeeklyResult` from published canonical cases, member lineage and weekly SQL views. Prepare source-backed guide-gap metrics only where facts permit. | ✅ The live MySQL reader publishes totals, unknown attribution, zone/driver/category/resolution breakdowns, a 12-week trend and money/approval/guide-gap metrics from one read-only snapshot; the live source publishes no numbered citations (the definitions list is the page's provenance). |
 | TOOL-11 | `retrieve_evidence(query, category, resolved_order=None)` | Merge exact/category/keyword hits with optional semantic top-k, filtered by source/batch and verified identity. Embeddings use the same model/dimension at index and query time. | ✅ Live triage combines verified cached guide, POD and related email evidence. An available local FAISS index can rank the verified related emails. |
-| TOOL-12 | `assess_resolution(case_context, evidence, policy)` | Deterministic policy/charge checks, missing evidence, approval requirement and corporate-month counts; no universal source hierarchy. | ✅ Live rules cover supported late-delivery apologies, calculated delivery-fee refunds, trace referrals and Wrong-address rejects (POD matches the order), with logged client handling shown beside a disagreeing rule. Other categories or cases missing required evidence still abstain. |
+| TOOL-12 | `assess_resolution(case_context, evidence, policy)` | Deterministic policy/charge checks, missing evidence, approval requirement and corporate-month counts; no universal source hierarchy. | ✅ Live rules cover late-delivery apologies/refunds, verified COD overcharge, trace referrals, Wrong-address rejects and the re-deliver/item-missing/damaged guide outcomes, with logged client handling shown beside a disagreeing rule; unsupported cases still abstain. |
 | TOOL-13 | `answer_complaint(session_state, evidence, assessment)` | Masked context → answer model → claim/citation/PII checks; emit `ComplaintResult` with limitations or abstention. | 🚧 Saved evidence and decisions provide deterministic follow-up answers. An opt-in model can choose reviewed phrasing using only an approved outcome label. |
 | TOOL-14 | Session load/save interface | Persist messages, selected candidates, workflow, evidence/version references, conflicts, recommendations, citations, usage and safe errors; isolate sessions and restore without recomputation. | ✅ Live SQLite session persistence uses compare-and-swap. Recovery returns the saved snapshot without repeating lookups. |
 
-All source joins and arithmetic are Python/SQL operations. Missing GPS alignment, approval records, declared value, proof of purchase, photos or prior attempts stay unknown. Implement TOOL-11–13 as callable stages behind the existing API. Keep evidence and policy decisions explicit so a future orchestration change can reuse those stages and the same HTTP acceptance cases.
+All source joins and arithmetic are Python/SQL operations. Missing GPS distance evidence, approval records, declared value, proof of purchase, photos or prior attempts stay unknown. TOOL-11–13 are callable stages behind the existing API; keep evidence and policy decisions explicit so a future orchestration change can reuse those stages and the same HTTP acceptance cases.
 
 ## 5. Offline preparation and provider interfaces
 
@@ -237,10 +237,10 @@ All source joins and arithmetic are Python/SQL operations. Missing GPS alignment
 |---|---|
 | Database bootstrap / seeding | ✅ Manual [SQL import](../../database/createdb_seed_sql_data.md) and `case_log_migration.sql` exist. The migration creates the three case tables and two weekly views. |
 | Case ingest / transform | ✅ The offline loader and canonicalisation scripts populate `raw_case_log`, `clean_cases` and `clean_case_members`. The workbook hash protects raw rows against duplicate replay. |
-| GPS/reference preparation | 🚧 File-backed GPS uses the team’s conditional clock alignment. Rates use the reviewed address mapping and Singapore’s 2025–2026 holiday calendar, while GPS distance still requires destination coordinates. |
+| GPS/reference preparation | 🚧 File-backed GPS applies the client-authorised +8 h shift (Q09 — the team's finding, not vendor-confirmed). Rates use the reviewed address mapping and Singapore’s 2025–2026 holiday calendar, while GPS distance still requires destination coordinates. |
 | `python -m backend.unstructured.ingest --data <root> --out <dir>` | ✅ Offline ingestion writes `emails.jsonl`, `policy_chunks.jsonl` and `manifest.json` without model calls. Guide discovery uses the selected package’s `tabular/` or `docs/` directory. |
 | `python -m backend.unstructured.extract_images --data <root> --out <dir> --sql <dump>` | ✅ Offline image extraction writes `pod_records.jsonl`, `rate_cards.jsonl`, `image_manifest.json` and cache, telemetry and spend records. `--dry-run` is free, and `--limit N` limits POD images while including the rate card unless `--only pod` is set. |
-| `python -m backend.unstructured.build_index` | ✅ The [offline FAISS builder](../03-Handoffs/Ralph_2026-11-17-vector-index.md) stores the local email and guide index with SQLite citation metadata. Live triage can use local ranking for verified emails. |
+| `python -m backend.unstructured.build_index` | ✅ The [offline FAISS builder](../Archive/Ralph_2026-11-17-vector-index.md) stores the local email and guide index with SQLite citation metadata. Live triage can use local ranking for verified emails. |
 | Batch publication | ⏳ A unified, restart-safe manifest for validated SQL, evidence, references and index versions remains pending. Staged SQL imports and source-specific manifests are documented. |
 | Class model provider | ✅ Offline vision and opt-in answer phrasing use the configured server-side provider. Live email ranking uses local embeddings when the offline index is available. |
 
@@ -251,7 +251,7 @@ Image extraction caches by image hash + prompt version + model; unchanged inputs
 | Area | Required behaviour |
 |---|---|
 | Counting / policy | One complaint per case; follow-ups remain in that case; report duplicate incidence. Guide v2 applies across dates and is the authority for comparing historical agent actions. |
-| Zones / time | Five address-town operations zones are separate from pricing bands, including special-area prices. GPS is Unix seconds and operations timestamps are SGT; investigate residual offsets against the approximate 07:00–23:00 driver window. |
+| Zones / time | Five address-town operations zones are separate from pricing bands, including special-area prices. GPS is Unix seconds (vendor UTC) and operations timestamps are SGT; comparisons apply the client-authorised extra +8 h shift (Q09 — the team's finding, not vendor-confirmed), which the frontend explainer shows as a note. |
 | POD / latest attempt | Look for a matching system/order record in the published evidence. When absent, say **“No POD on file for this order in the supplied dataset.”** Do not imply a scan was checked, substitute another system's image or impose a hard date that rejects a later supplied POD. Earlier attempts are unavailable. |
 | Image uncertainty | Filename identity, image identity and approved order link remain separate where they conflict. Preserve COD card/SQL values and their citations. A signature is not recipient identity; an “absent” signature needs the flagged by-eye verification. |
 | Rate / charge | April card applies retrospectively to supplied orders with client Q06 authority; upper bounds 3/10/25 kg are inclusive. Nonpositive weight is invalid; over 25 kg needs a manual quote. All exported orders are standard. Derive CBD/07:30–19:00 and public-holiday checks; do not invent prior-attempt counts/fees. |
@@ -261,11 +261,9 @@ Image extraction caches by image hash + prompt version + model; unchanged inputs
 
 ### Known implementation gaps from handoff review
 
-1. **Policy category + query:** current keyword filtering can discard a valid category rule. Until fixed, use the exact category path without an unrelated query; the target retains category matches independently of lexical overlap.
-2. **Rate expiry:** current retrospective fallback can reuse an explicitly expired card after its end date. The target respects end dates and limits back-dating to authorised earlier dates/source scope.
-3. **POD status/message:** the HTTP evidence adapter now uses dataset-based absence wording, accepts later matching records and preserves extraction failure. The underlying A helper's fixed migration-date explanation/status mapping still needs its upstream fix.
-4. **Masking/paths:** the HTTP adapter now verifies original sources under a configured root and withholds arbitrary free text/known personal fields. Reliable free-text name masking remains pending. Public citations still need D's source-specific key rendering; original verification uses local source access until an evidence-viewer contract exists.
-5. **Persistence/API:** the three complaint/session routes now persist sanitised state in SQLite and provide correlated request/tool logs. Recovery reads the saved snapshot without rerunning tools. Live SQL/GPS tools, complete rate/policy assessment, answer-model orchestration, durable telemetry/spend consolidation and optional embeddings remain pending; browser mocks still do not prove backend recovery.
+1. **POD status/message:** the HTTP evidence adapter now uses dataset-based absence wording, accepts later matching records and preserves extraction failure. The underlying A helper's fixed migration-date explanation/status mapping still needs its upstream fix.
+2. **Masking/paths:** the HTTP adapter now verifies original sources under a configured root and withholds arbitrary free text/known personal fields; cited images are served through `/api/images` under session-scoped checks. Reliable free-text name masking remains pending.
+3. **Persistence/API:** the complaint/session routes persist sanitised state in SQLite with correlated request/tool logs; recovery reads the saved snapshot without rerunning tools and is verified on live data. Durable cross-owner telemetry/spend consolidation and POST deduplication after a network timeout remain pending.
 
 ## 7. Frontend integration and acceptance
 
@@ -276,22 +274,22 @@ Image extraction caches by image hash + prompt version + model; unchanged inputs
 | Configured API fails | Error state; no fixture fallback. | Error state; no fixture fallback. |
 | API succeeds with no records | **No data found**; no fixture fallback. | **No data found**; no fixture fallback. |
 
-Apply this per feature, preserve usable features when another fails, and clear or visibly distinguish stale results. An empty base URL can mean same-origin `/api` calls, not an unconfigured endpoint. The current global mock switch/base check does not implement this handoff. Add `dev:demo`, `dev:live`, `build:demo`, `build:live` using Vite `--mode demo` / `--mode live`, with `VITE_USE_MOCK=true` in `.env.demo` and `false` in `.env.live`; parse strings explicitly, document configuration and restart/rebuild after changes. These profiles remain frontend work. Demo permits fixtures for unconfigured features; it does not force fixtures when a real endpoint is configured.
+Apply this per feature, preserve usable features when another fails, and clear or visibly distinguish stale results. An empty base URL can mean same-origin `/api` calls, not an unconfigured endpoint. The demo/live profiles are implemented (`dev:demo`/`dev:live`, `build:demo`/`build:live` with `.env.demo`/`.env.live`, and per-feature `VITE_API_FEATURES`); restart or rebuild after configuration changes. Demo permits fixtures for unconfigured features; it does not force fixtures when a real endpoint is configured.
 
 - HTTP 200 + `status: failed` enters the error flow, preserving `error.retryable`; offer Retry only when allowed. A weeks-list failure retries that initial list→selected-week sequence, while a selected-week failure retries its valid date.
 - Preserve the triage form, ambiguity, conflicts, approval flag, refusal, unavailable-source, follow-up and recovery journeys. Weekly fields support the existing KPI tiles, zone trends, driver rankings, zone/category matrix, resolution mix, filters and accessible table equivalents. The explainer screen is static; no extra endpoint is required.
-- Verify mixed feature availability, source labels, same-origin calls, nullable metrics, source-specific citation keys, empty lists, HTTP/body failures and both retry paths. Run lint and both demo/live builds when those profiles land; handoff screenshots/mock checks do not establish live integration.
+- Verify mixed feature availability, source labels, same-origin calls, nullable metrics, source-specific citation keys, empty lists, HTTP/body failures and both retry paths. Run lint and both demo/live builds; D's 21–22 Nov live-UI runs establish the live integration recorded so far.
 - Release checks cover at least 20 eval questions, at least two refusals and five kill-shot phrasings; preserve and consolidate existing component/journey cases. Test fresh setup, identical/overlapping/new batches, malformed data, interrupted publication, source/rate boundaries, citation support, a killed dependency and real backend restart recovery. Record PASS/FAIL/PENDING explicitly; reported historical 12/18-case runs are not a new integrated pass.
 
 ## 8. Contract decisions still to confirm
 
 | Decision | Proposed position / remaining agreement |
 |---|---|
-| HTTP contract freeze | Six client paths remain the contract; FastAPI and complaint/session schemas, limits and error mappings are implemented. Weekly routes are implemented behind an injectable source with C's proposed definitions pending B's confirmation; obtain consumer agreement on the recorded implementation decisions. |
-| Reporting definitions | Agree Mon–Sun/Date Opened rules, canonical-case matching, coverage, guide-gap/approval definitions and nullable metric handling. |
+| HTTP contract freeze | Six client paths remain the contract; FastAPI and complaint/session schemas, limits and error mappings are implemented. Weekly routes are implemented and use B's confirmed definitions (issue #73, [PR #75](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/75)); obtain consumer agreement on the recorded implementation decisions. |
+| Reporting definitions | Mon–Sun SGT by Date Opened, canonical-case matching under `client-dedup-v1`, guide-gap/approval definitions and nullable metric handling are applied; unresolved attribution and client-dependent rules remain explicit. |
 | Session/retry semantics | SQLite isolation, conflict responses, existing-session submit rejection and source-version selection checks are implemented. Retention, future access controls and POST deduplication after a timeout remain open. |
-| Readiness / source selection | Agree per-feature configuration and optional health capability fields; implement the reviewed demo/live matrix. |
-| Evidence viewing | Confirm whether on-page locators plus local source verification suffice for the demo, or define a controlled original-evidence viewer. |
+| Readiness / source selection | Per-feature configuration and the reviewed demo/live matrix are implemented; confirm whether optional health capability fields remain needed. |
+| Evidence viewing | On-page locators plus the session-scoped `/api/images` viewer are implemented for cited images; confirm whether further original-evidence viewing is needed for the demo. |
 | Semantic retrieval | Confirm permitted embedding capability/model, versions, relevance benefit, failure policy and publish/rebuild procedure; lexical retrieval remains available. |
 
 ## 9. Sources and handoff review

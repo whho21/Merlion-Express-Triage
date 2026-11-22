@@ -1,7 +1,7 @@
 # Team 2 Plan — Merlion Express Capstone
 
-- **Version:** 0.5 _(released dataset and five-developer delivery plan.)_
-- **Updated:** 18 Nov 2026, SGT.
+- **Version:** 0.6 _(released dataset and five-developer delivery plan.)_
+- **Updated:** 22 Nov 2026, SGT.
 - **Status:** Revised working plan; implementation choices and client-dependent rules remain subject to confirmation.
 - **Team:** John Phang (Captain), Ralph, Jenn Fang, Jeffrey Kong, Wai Hong.
 
@@ -208,7 +208,7 @@ Do not shift other official deadlines or consults solely because Checkpoint 1 mo
 | `docs/01-Plans_Status/Developer-A_tasklist.md` through `Developer-E_tasklist.md` | Each named owner updates status, evidence, next action and blockers |
 | `data/`, `output/` | Ignored raw/derived data and runtime state; no client-bearing content in Git |
 
-Preserve root instructor documents and their navigation. The team docs supplement them; use links to the current v0.5 plan and archived earlier versions, not obsolete paths. A placeholder or proposed output is not completed evidence.
+Preserve root instructor documents and their navigation. The team docs supplement them; use links to the current v0.6 plan and archived earlier versions, not obsolete paths. A placeholder or proposed output is not completed evidence.
 
 ## 9. Deployment and scope
 
@@ -218,7 +218,7 @@ Keep Python logic independent of UI and secrets outside the browser. Post-course
 
 ## 10. Decisions and risks
 
-Track owners/actions in [delivery RID](delivery_RID.md). Immediate items: missing case log/guide, applicable rate history, zone/service rules, GPS semantics, stack/endpoint capabilities and the load on the critical API/agent path. Draft questions are not sent questions; checklist completion requires actual evidence.
+Track owners/actions in [delivery RID](delivery_RID.md). The case log/guide, rate history, zone rules, GPS semantics and endpoint capabilities now have client answers (Q01–Q43; GPS +8 h alignment is the team's finding per Q09, pending vendor confirmation), leaving the load on the critical API/agent path and checkpoint-readiness items as the immediate risks.
 
 ## 11. Version history
 
@@ -226,3 +226,4 @@ Track owners/actions in [delivery RID](delivery_RID.md). Immediate items: missin
 |---|---|---|
 | Original–0.4 | 13–15 Nov 2026 | Earlier four-developer plans retained in `docs/Archive/` |
 | 0.5 | 16 Nov 2026 | Released-package findings, five named owners, D focused on React, C API/agent ownership, bounded E setup/eval/integration deliverables, revised Checkpoint 1 and shared local setup; explicit Ralph retrieval pipeline and Jeffrey presentation/client-facing responsibilities |
+| 0.6 | 22 Nov 2026 | Post-Checkpoint-1 refresh (Checkpoint 1 passed 20 Nov): six HTTP endpoints live including weekly reporting over B's implemented loaders/views; cited `/api/images` routes, guardrails and the 26-case golden set; demo/live frontend profiles; client answers logged through Q43; GPS +8 h alignment client-authorised (Q09); answer-model spend logging live |

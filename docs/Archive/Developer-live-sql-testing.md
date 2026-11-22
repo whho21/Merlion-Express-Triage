@@ -1,5 +1,7 @@
 # Live SQL and UI testing handoff
 
+> **Status (22 Nov):** ✅ Implemented and executed — the setup, D-L01–D-L06 journeys and the weekly check are all live and were run on real data 21–22 Nov (see `../04-Testing_Evals/D_run_log_2026-11-21.md` and `D_test_record_2026-11-22.md`); future demo checks live in `../06-Releases/demo_checklist.md`.
+
 **Audience:** John/C, Ralph/A, Jeffrey/D, Wai/E
 **Status:** Developer B evidence and live candidate/provider implementation
 **Database:** `merlion_express`

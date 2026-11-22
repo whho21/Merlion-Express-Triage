@@ -94,7 +94,7 @@ Zones are the five ops zones (North, North-East, East, Central, West) plus `Unkn
 
 ## 5. C responses — contract decision, 17 Nov 2026 (SGT); B weekly update, 18 Nov 2026 (SGT)
 
-Checked against the implemented source (`backend/api_service/`), not just the documents. HTTP-01/02/03 and health are **agreed and frozen as proposed**; see the [complaint/session handoff](../03-Handoffs/John_2026-11-17-complaint-session-api.md) and the [TOOL-05 handoff](../03-Handoffs/John_2026-11-17-tool05-sql-provider.md).
+Checked against the implemented source (`backend/api_service/`), not just the documents. HTTP-01/02/03 and health are **agreed and frozen as proposed**; see the [complaint/session handoff](../Archive/John_2026-11-17-complaint-session-api.md) and the [TOOL-05 handoff](../Archive/John_2026-11-17-tool05-sql-provider.md).
 
 1. **§4.1 — paths and status handling: accepted as-is.** `POST /api/complaints`, `POST /api/sessions/{session_id}/messages`, `GET /api/sessions/{session_id}` and `GET /api/health` are implemented exactly as drafted, including the `email_text` body field, the six-value `status` enum and `Error{code, message, retryable}`. HTTP status for transport errors plus body `status` for domain outcome is confirmed; `HTTP 200 + status: failed` is allowed and must enter the error flow honouring `error.retryable`. **Weekly paths (§1 rows for HTTP-04/05) remain proposed, not frozen**, until B's definitions land.
 2. **§4.2 — display-ready evidence: accepted.** `evidence[].summary` and `facts: [label, value][]` arrive display-ready and are validated server-side before response; the UI never formats raw tool output. Known personal fields are withheld server-side; the UI does not unmask or re-mask (§2 rule 4 unchanged).
