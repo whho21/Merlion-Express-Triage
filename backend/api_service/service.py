@@ -415,6 +415,7 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
                 def resolve(self, _):
                     return gate_llm.enquiry_or_complaint(text, out_dir=out_dir)
             try:
+                # [trace] the bounded pool logs this call (tool=guardrail) with status and latency.
                 decision = calls.resolve(GateCall(), '', timeout, tool='guardrail')
             except DependencyError:
                 decision = None  # [honest] fail open: an unavailable gate never refuses a possible complaint

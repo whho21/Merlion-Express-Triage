@@ -13,7 +13,7 @@ One Python HTTP API connects the React screens to internal SQL, file-backed evid
 | v0.9.1 | 16 Nov 2026 | First issued catalog (endpoint contracts and proposed tool names); now in `docs/Archive/`. |
 | v1.0 | 17 Nov 2026 | Alignment pass with the 17 Nov handoffs: client answers Q01–Q08, TOOL-05 ownership move to C, HTTP-01–03/06 frontend contract frozen by D. |
 | v1.1 | 20 Nov 2026 | Checkpoint-1 release: live MySQL triage and weekly endpoints, cited evidence, guardrails, error mapping, issues #44–#49 fixes (date cutoff, compliments, paste hygiene, conflicts, Wrong-address resolution), client-rules workbook as configuration. |
-| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`. |
+| v1.2 | 22 Nov 2026 | Adds §6.1 "Token spend design" (budget, logging schema, weekly display, known gaps); weekly totals gain `model_spend_usd` / `model_tokens` / `model_calls` (+ `_total` keys) from the file-backed spend log, plus the client-required batch-ingestion / complaint-flow split (`model_spend_batch_usd` / `model_spend_flow_usd`); the local log is seeded from the `api_spend.md` ledger (batch runs 16–17 Nov) and complaint-flow usage aligned to the 50-emails/day triage simulation (17–22 Nov); moved v1.1 to `docs/Archive/`; adds §6.2 documenting the optional LLM intent gate that enforces the Q40a enquiry guardrail. |
 
 ## 1. Scope and conventions
 
@@ -314,6 +314,39 @@ itself stays local to each laptop.
 **Known spend gaps.** Query-time API embeddings (`embed_query`, used only when an API embed model is
 adopted under §8) are traced but have no spend entry yet; and cross-owner daily-spend consolidation
 remains pending (see the telemetry contract row in `contracts_2026-11-16.md`).
+
+### 6.2 Enquiry gate (client Q40a)
+
+The assistant must not be used as an enquiry system for order or driver information (client Q40a:
+*"If someone asks it for an address or a driver without a complaint, it should say no and point them
+to our normal order system"*). The gate runs on every fresh submission before any order lookup:
+
+1. **Keyword stage** (`service.lookup_gate`) — deterministic and free. An order reference present,
+   the category `unclassified` or `compliment`, and no structured claim means the input is triaged
+   for lookups only when a known lookup noun appears (`address`, `driver`, `status`, `details`, …).
+2. **LLM stage** (`backend/api_service/gate.py::enquiry_or_complaint`, tool `guardrail`) — only on
+   the uncertain remainder (e.g. "has my order 29816 arrived?"). One `gpt-4o-mini`-class call,
+   temperature 0, `max_tokens` 2, replies exactly `COMPLAINT` or `ENQUIRY`.
+
+Design contract:
+
+- **Fail open.** The refusal fires only on an explicit `ENQUIRY` verdict. A missing key, an
+  unconfigured model, a timeout, a non-200 answer or an unreadable verdict all mean *proceed* — the
+  assistant never refuses a possible complaint because its gate is unavailable.
+- **Privacy.** Only `privacy_guard()`-masked text (phones, NRICs, street addresses, names) leaves the
+  machine, capped at 4,000 characters; the verdict token is the only thing that comes back, and it is
+  never executed or displayed.
+- **Observability.** Each gate call records a `telemetry.jsonl` line (status, latency, token usage,
+  cost) and a `spend_log.jsonl` entry under `tool: 'guardrail'` — visible in the weekly "Model spend"
+  tile's complaint-flow figure. Logging is best-effort and never breaks triage.
+- **Configuration.** The gate is active only when `CAPSTONE_ANSWER_MODEL` is configured; without it
+  the keyword stage alone remains in force (the behaviour the test suite asserts — `tests/conftest.py`
+  keeps the suite offline by default).
+- **Bound.** One attempt, 3 s, 4,000 guarded characters in, 4 KB reply — oversized or slow answers
+  mean *undecided*, never refused.
+
+The refusal itself is unchanged: `refused` with `guardrail.code = NON_COMPLAINT_LOOKUP`, the
+point-to-the-order-system abstention, and the `client:Q40` citation.
 
 ### Known implementation gaps from handoff review
 

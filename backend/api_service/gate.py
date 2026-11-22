@@ -13,6 +13,8 @@ from backend.unstructured.masking import privacy_guard
 
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 
+# [bound] the gate sends at most 4000 guarded characters, accepts one 3 s attempt and a
+# 4 KB reply; anything larger is discarded rather than parsed.
 SYSTEM_PROMPT = ('You gate a complaint-triage assistant that only handles customer complaint emails '
                  'about deliveries. Decide whether the text reports a delivery problem or asks for '
                  'order, driver or status information. Reply with exactly one word: COMPLAINT or ENQUIRY.')
@@ -67,7 +69,7 @@ def enquiry_or_complaint(text, out_dir=None, transport=None):
     config = settings(root)
     key, base = config['api_key'], config['base_url']
     if not key or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', model):
-        return None  # gate disabled: the keyword-only gate stays in force
+        return None  # [guard] gate disabled: the keyword-only gate stays in force, nothing is sent
     # [guard] privacy_guard(text) is the only thing that leaves the machine.
     guarded, _ = privacy_guard(text or '')
     payload_body = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 2,
@@ -79,6 +81,7 @@ def enquiry_or_complaint(text, out_dir=None, transport=None):
     started = time.monotonic()
     ok, error, usage = False, None, {}
     try:
+        # [guard] the verdict is a single allowlisted token; model text is never executed or shown.
         status, body = transport(url, headers, payload_body, CALL_TIMEOUT_S)
         # [bound] one 3 s attempt, and an oversized reply is discarded, never parsed.
         if status != 200 or len(body) > MAX_BODY_BYTES:

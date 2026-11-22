@@ -780,6 +780,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         sid = new_id('sess')
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
+        # [trace] out_dir lets the optional LLM intent gate record telemetry + spend (catalog §6.1).
         state = initial(body.email_text, provider, timeout, calls, sid, body.email_date,
                         out_dir=getattr(evidence_service, 'out_dir', None))
         # [rule] customer non-receipt claim drives the client Q29 trace path.
