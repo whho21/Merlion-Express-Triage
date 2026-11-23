@@ -34,7 +34,10 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
       {result.follow_up_answer && (
         <div className={`card ${styles.answerCard}`}>
           <span className={styles.kicker}>Follow-up answer</span>
-          <p>{result.follow_up_answer}</p>
+          <p>{result.follow_up_answer}
+            {String(result.follow_up_answer).includes(CANNOT_ANSWER) && (
+              <small style={{ display: 'block', marginTop: 6, opacity: 0.75 }}>{ANSWER_HELP}</small>
+            )}</p>
         </div>
       )}
 
@@ -293,7 +296,14 @@ function OrderCard({ order }) {
         </div>
         <div className={styles.factRow}>
           <dt>Customer</dt>
-          <dd>{show(order.customer)}</dd>
+          <dd>
+              {show(order.customer)}
+              {order.customer && (
+                <small style={{ display: 'block', fontWeight: 400, opacity: 0.75 }}>
+                  From order records. Confirm the sender is this customer before sharing details.
+                </small>
+              )}
+            </dd>
         </div>
         <div className={styles.factRow}>
           <dt>Postal code</dt>
@@ -345,9 +355,22 @@ function ReplyBox({ question, hint, onReply, busy }) {
   );
 }
 
+// Shown under a follow-up answer the saved evidence cannot support, so the agent
+// knows which questions the case can answer instead of hitting a dead end.
+const CANNOT_ANSWER = 'cannot be answered from the saved verified evidence';
+const ANSWER_HELP =
+  'I can answer about: proof of delivery, GPS, rate card, delivery record, related emails, or why / what to do next.';
+
 function FollowUpBox({ onAsk, busy }) {
   const [text, setText] = useState('');
-  const suggestions = ['Was the POD checked?', 'What time was the GPS ping?', 'Who needs to approve this?'];
+  const suggestions = [
+    'Why this recommendation?',
+    'What should I do next?',
+    'Does this need approval?',
+    'Was the POD checked?',
+    'What time was the GPS ping?',
+    'What does the rate card say?',
+  ];
   function submit(e) {
     e.preventDefault();
     if (!text.trim()) return;
@@ -360,7 +383,7 @@ function FollowUpBox({ onAsk, busy }) {
         Ask a follow-up (same session)
       </label>
       <div className={styles.followRow}>
-        <input id="follow-up" value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Was the POD checked?" disabled={busy} />
+        <input id="follow-up" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask about this case, e.g. Why this recommendation?" disabled={busy} />
         <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
           Ask
         </button>
