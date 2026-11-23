@@ -2,8 +2,12 @@
 
     python -m evals.complaint_api_http_runner            # synthetic cases, sql cases SKIP
     python -m evals.complaint_api_http_runner --with-sql # also run sql cases (needs seeded MySQL)
+    python -m evals.complaint_api_http_runner --cases evals/manual_cases.json  # run manual test cases
 
-Executes evals/complaint_api_http_cases.json steps against TestClient.
+Executes test cases from a JSON file against TestClient.
+Default cases file: evals/complaint_api_http_cases.json
+Alternative: supply --cases <path> to use a different file (e.g., manual_cases.json).
+
 A `restart` step builds a fresh app instance on the SAME SQLite db_path with the
 SAME provider object — genuine store-level recovery evidence. The sql cases
 require `python -m scripts.check_sql_provider` to pass first; they are marked
@@ -118,6 +122,8 @@ def run_case(case, with_sql, sql_ready=True):
     requires = case['requires']
     if requires == 'parallel':
         return 'SKIP', ['parallel case — run manually or in the shared runner']
+    if case.get('manual'):
+        return 'SKIP', ['manual case — requires Docker or external setup between steps']
     provider, skip_reason = None, None
     if requires == 'sql':
         if not with_sql:
@@ -168,12 +174,14 @@ def run_case(case, with_sql, sql_ready=True):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--with-sql', action='store_true')
+    parser.add_argument('--cases', default='evals/complaint_api_http_cases.json',
+                        help='Path to test cases JSON file (default: evals/complaint_api_http_cases.json)')
     args = parser.parse_args(argv)
     sql_ready = True
     if args.with_sql:
         sql_ready = check_sql_provider([]) == 0
 
-    cases = json.loads(Path('evals/complaint_api_http_cases.json').read_text())['cases']
+    cases = json.loads(Path(args.cases).read_text())['cases']
     tally = {}
     for case in cases:
         outcome, failures = run_case(case, args.with_sql, sql_ready)
