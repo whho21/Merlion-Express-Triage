@@ -44,13 +44,16 @@ class GatePredicateTests(unittest.TestCase):
                      'The status of my order 20095 says DELIVERED but I never received it.'):
             self.assertFalse(is_order_lookup_request(text), text)
 
-    def test_arrival_and_update_phrasings_are_uncertain(self):
-        # [guard] the keyword stage cannot refuse these: the LLM intent gate is
-        # what closes this recall gap, and it must never refuse by default.
+    def test_arrival_and_update_questions_refuse_deterministically(self):
+        # [guard] client ruling 24 Nov (supersedes the earlier uncertain contract):
+        # a bare status question over an order reference is an enquiry, whatever
+        # the classifier calls it, and refuses without a model call.
         for text in ('has my order 20095 arrived?',
-                     'any update on order 20095?'):
-            self.assertEqual(lookup_gate(text), 'uncertain', text)
-            self.assertFalse(is_order_lookup_request(text), text)
+                     'any update on order 20095?',
+                     'Date: 02 Mar 2026 11:22:33 +0800\nFrom: trymyluck@gandalf.com\n'
+                     'Has my order 20978 arrived yet?'):
+            self.assertEqual(lookup_gate(text), 'refuse', text)
+            self.assertTrue(is_order_lookup_request(text), text)
 
     def test_bare_where_is_question_refuses_without_a_model_call(self):
         # [guard] fail safe (client ruling 24 Nov): "where is my parcel" is the
@@ -249,19 +252,19 @@ class LlmGateEndToEndTests(unittest.TestCase):
         fake, calls = self._stub_gate('ENQUIRY')
         with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
             result = self.client.post('/api/complaints',
-                                      json={'email_text': 'has my order 20095 arrived?'}).json()
+                                      json={'email_text': 'any update on order 20095'}).json()
         self.assertEqual(result['status'], 'refused')
         self.assertEqual(result['guardrail']['code'], 'NON_COMPLAINT_LOOKUP')
         self.assertEqual([c['source_id'] for c in result['citations']], ['client:Q40'])
         self.assertIn('order system', result['abstention']['reason'])
-        self.assertEqual(calls, ['has my order 20095 arrived?'])
+        self.assertEqual(calls, ['any update on order 20095'])
         self.assertEqual(self.provider.calls, 0)
 
     def test_complaint_verdict_triages(self):
         fake, _ = self._stub_gate('COMPLAINT')
         with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
             result = self.client.post('/api/complaints',
-                                      json={'email_text': 'has my order 12345 arrived?'}).json()
+                                      json={'email_text': 'any update on order 12345'}).json()
         self.assertNotEqual(result['status'], 'refused')
         self.assertTrue(result['candidates'])
 
@@ -271,7 +274,7 @@ class LlmGateEndToEndTests(unittest.TestCase):
                 fake, _ = self._stub_gate(return_value, exc)
                 with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
                     result = self.client.post('/api/complaints',
-                                              json={'email_text': 'has my order 12345 arrived?'}).json()
+                                              json={'email_text': 'any update on order 12345'}).json()
                 self.assertNotEqual(result['status'], 'refused')
 
 

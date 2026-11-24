@@ -346,14 +346,14 @@ def lookup_gate(text):
         return 'proceed'
     if LOOKUP_REQUEST_RE.search(text or ''):
         return 'refuse'
+    if BARE_QUESTION_RE.search(text or ''):
+        # [guard] fail safe (client Q40a): any bare status/location question over an
+        # order reference is an enquiry, recognized complaint vocabulary or not
+        # ("Where is my parcel ...?" and "Has my order ... arrived yet?" alike).
+        # Refused here, without a model call, so the guardrail holds with no key.
+        return 'refuse'
     category = classify('', text)
     if category not in ('unclassified', 'compliment'):
-        if BARE_QUESTION_RE.search(text or ''):
-            # [guard] the classifier reads "where is my parcel" as the where_is_parcel
-            # complaint category, but a text that closes on the question with no problem
-            # stated is the enquiry form of that phrase (client Q40a): refuse without
-            # a model call so the fail-safe holds even with no key configured.
-            return 'refuse'
         return 'proceed'
     return 'uncertain'
 
