@@ -351,7 +351,7 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
     lines += ["", f"**Total: US${total:.4f} of the US${TEAM_BUDGET_USD:.0f} team budget "
                   f"({total / TEAM_BUDGET_USD * 100:.2f}%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.",
               "`build_index` with the local model shows one \"paid call\" per run but costs nothing; `embed_query` rows "
-              "are the live search calls (one per complaint type, a few tokens each).",
+              "are search queries sent to the paid model (from `ask`, the evals or the search tools), a few tokens each.",
               "This table reads only this laptop's own spend log. Build this page on the laptop that made the paid "
               "photo reads (Developer A's), or the total will show too low."]
 

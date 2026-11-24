@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from backend.unstructured import conflicts, emails, pod, policy, search, vector_index
+from backend.unstructured import conflicts, emails, llm, pod, policy, search, vector_index
 from .service import request_trace, session_trace
 
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
@@ -32,12 +32,15 @@ class EvidenceService:
         self.out_dir = Path(out_dir or self.root / 'output' / 'unstructured')
 
     def index_available(self):
-        """True when the search index loads, built online (API model) or locally."""
+        """True when the search index loads and can be queried: a local index, or a paid-model index with a key set."""
         try:
-            vector_index.load(self.out_dir)
-            return True
+            index = vector_index.load(self.out_dir)
         except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
             return False
+        if vector_index.is_local(index.meta.get('embed_model', '')):
+            return True
+        # [honest] a paid-model index cannot be queried without the key, so it is not reported as available.
+        return bool(llm.settings(vector_index.REPO_ROOT)['api_key'])
 
     @staticmethod
     # [bound] artifact size caps (8 MB default, 25 MB for original sources).
@@ -258,7 +261,9 @@ class EvidenceService:
                 citations.sort(key=lambda item: positions.get(item['source_id'], len(positions)))
                 for offset, citation in enumerate(citations):
                     citation['n'] = number + offset
-            except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
+            except Exception:  # noqa: BLE001
+                # [honest] ranking is optional: any failure (index, network, paid model) keeps the
+                # exact order and never costs the complaint its verified evidence.
                 pass
         return self._card('emails', 'found', 'Related emails were verified for this order; their text is withheld.',
                           citations=[c['n'] for c in citations]), citations

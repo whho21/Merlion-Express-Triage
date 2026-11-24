@@ -58,6 +58,7 @@ MIN_SIMILARITY = 0.30  # cosine, API embeddings: below this a hit is "not releva
                        # scores 0.34 or more and ranks above all other emails (90/90, same as the local model).
 LOCAL_MIN_SIMILARITY = 0.10  # cosine, local TF-IDF embeddings; calibrated 17 Nov on real data (see handoff)
 LOCAL_MODEL = "local-tfidf-chargram-v1"  # = local_embed.MODEL_NAME; the free offline fallback
+REPO_ROOT = Path(__file__).resolve().parents[2]  # the team repo; its .env holds the key (as answer.py and gate.py read it)
 QUERY_TIMEOUT_S = 3.0  # a live complaint waits at most this long for its one online query embedding (one attempt)
 
 Embedder = Callable[[List[str]], Tuple[List[List[float]], Dict[str, int]]]
@@ -368,7 +369,7 @@ def make_embedder(out_dir: Path, tool: str, model: Optional[str] = None) -> Tupl
     QUERY_TIMEOUT_S, and each one is written to spend_log.jsonl so the spend tracker counts every paid call.
     Index builds are logged once per run by build_index."""
     from . import llm  # local import: keeps this module importable without the network layer in tests
-    cfg = llm.settings(Path.cwd())
+    cfg = llm.settings(REPO_ROOT)  # the repo's .env, wherever the command was started from
     model = model or cfg["embed_model"] or (llm.DEFAULT_EMBED_MODEL if cfg["api_key"] else LOCAL_MODEL)
     if is_local(model):
         return None, model
@@ -387,6 +388,11 @@ def make_embedder(out_dir: Path, tool: str, model: Optional[str] = None) -> Tupl
             if live:
                 _log_query_spend(out_dir, model, failed=True)
             raise VectorUnavailable(f"EMBED_{exc.code}", str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - e.g. http.client.IncompleteRead is not an OSError, so the retry
+            # helper lets it through; every network fault must end as VectorUnavailable (keyword fallback), never a crash
+            if live:
+                _log_query_spend(out_dir, model, failed=True)
+            raise VectorUnavailable("EMBED_NETWORK", f"{type(exc).__name__}: {exc}") from exc
         if live:
             _log_query_spend(out_dir, model, tokens=int(usage.get("prompt_tokens") or 0))
         return vectors, usage

@@ -1,6 +1,6 @@
 # Developer A — run log: how each file was made
 
-*Built 2026-11-24 11:23 SGT by `python -m backend.unstructured.run_log`.*
+*Built 2026-11-24 12:22 SGT by `python -m backend.unstructured.run_log`.*
 
 **No customer data on this page.** It shows only counts, dates, versions, statuses, costs and problem codes.
 The files themselves and the raw logs stay in `output/unstructured/`, which git ignores, because the files
@@ -112,24 +112,28 @@ checks the fingerprint of `pod_records.jsonl`, `image_manifest.json`, `policy_ch
 | 2026-11-24 11:07 SGT | `answer` | `gpt-4o-mini` | 0 | 0 | 25 | 1 | 0.0000 |
 | 2026-11-24 11:07 SGT | `answer` | `gpt-4o-mini` | 0 | 0 | 25 | 1 | 0.0000 |
 | 2026-11-24 11:07 SGT | `answer` | `gpt-4o-mini` | 0 | 0 | 25 | 1 | 0.0000 |
+| 2026-11-24 12:21 SGT | `embed_query` | `text-embedding-3-small` | 1 | 0 | 6 | 0 | 0.0000 |
+| 2026-11-24 12:21 SGT | `embed_query` | `text-embedding-3-small` | 1 | 0 | 6 | 0 | 0.0000 |
+| 2026-11-24 12:21 SGT | `embed_query` | `text-embedding-3-small` | 1 | 0 | 7 | 0 | 0.0000 |
+| 2026-11-24 12:21 SGT | `embed_query` | `text-embedding-3-small` | 1 | 0 | 5 | 0 | 0.0000 |
 
 **Total: US$0.3188 of the US$50 team budget (0.64%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.
-`build_index` with the local model shows one "paid call" per run but costs nothing; `embed_query` rows are the live search calls (one per complaint type, a few tokens each).
+`build_index` with the local model shows one "paid call" per run but costs nothing; `embed_query` rows are search queries sent to the paid model (from `ask`, the evals or the search tools), a few tokens each.
 This table reads only this laptop's own spend log. Build this page on the laptop that made the paid photo reads (Developer A's), or the total will show too low.
 
 ## 4. Tool activity (every search, lookup and photo read)
 
-1045 log lines, 2026-11-16 14:37 SGT to 2026-11-24 11:07 SGT.
+1115 log lines, 2026-11-16 14:37 SGT to 2026-11-24 12:21 SGT.
 
 | Tool | Calls | Result | Why it failed | Typical time (ms) | Tokens | Cost (US$) |
 |---|---:|---|---|---:|---:|---:|
 | `embed_index` | 4 | failed 2, ok 2 | `HTTP_429` 2 | 4496 | 3,830 | 0.0001 |
-| `embed_query` | 23 | ok 23 | — | 237 | 87 | 0.0000 |
+| `embed_query` | 27 | ok 27 | — | 256 | 111 | 0.0000 |
 | `guardrail` | 5 | ok 5 | — | 695 | 399 | 0.0001 |
 | `pod_extract` | 242 | ok 242 | — | 0 | 2,067,233 | 0.3145 |
 | `ratecard_extract` | 4 | ok 4 | — | 0 | 26,085 | 0.0041 |
-| `search_emails` | 195 | found 89, not_found 106 | — | 1 | 0 | 0.0000 |
-| `search_policy` | 572 | failed 3, found 460, not_found 109 | `SOURCE_MISSING` 3 | 0 | 0 | 0.0000 |
+| `search_emails` | 242 | found 101, not_found 141 | — | 1 | 0 | 0.0000 |
+| `search_policy` | 591 | failed 3, found 477, not_found 111 | `SOURCE_MISSING` 3 | 0 | 0 | 0.0000 |
 
 Photo reads (`pod_extract`, `ratecard_extract`) include reruns that reused saved answers, which take 0 ms and cost nothing.
 - `HTTP_429`: the team AI key had no credit left, so the paid model refused; search uses the free local model.

@@ -16,7 +16,7 @@ Each A run also appends a line to `output/unstructured/spend_log.jsonl` (local) 
 | 2026-11-23 | Ralph (A) | Live app check after PR 99/100: 5 intent-gate + 3 answer calls (before the 9 PM baseline) | gpt-4o-mini | 8 | 462 / 13 | 0.0001 | 0.3187 | 0.64% |
 | 2026-11-24 | Ralph (A) | Answer phrasing during the trap tests (21 follow-up questions) | gpt-4o-mini | 21 | 507 / 21 | 0.0001 | 0.3188 | 0.64% |
 | 2026-11-24 | Ralph (A) | **Vector index rebuilt with the cloud model** (team decision: search runs online); 101 of 102 chunks sent | text-embedding-3-small | 1 | 3,830 / 0 | 0.0001 | 0.3188 | 0.64% |
-| 2026-11-24 | Ralph (A) | Live search calls (`embed_query`): A evals, ranking check on 90 emails, live tests | text-embedding-3-small | 23 | 87 / 0 | 0.0000 | 0.3188 | 0.64% |
+| 2026-11-24 | Ralph (A) | Search queries to the paid model (`embed_query`): A evals, ranking check on 90 emails, manual search checks | text-embedding-3-small | 23 | 87 / 0 | 0.0000 | 0.3188 | 0.64% |
 
 **New baseline from 23 Nov, 9 PM SGT** (John, after Leonard's 23 Nov email). Since then, Ralph's laptop: **US$0.00016**
 (4,445 tokens): answers US$0.000084, cloud index build US$0.000077, live search 87 tokens (under US$0.00001; each

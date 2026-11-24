@@ -18,7 +18,7 @@ python -m backend.unstructured.extract_images --dry-run       # free: how many i
 python -m backend.unstructured.extract_images --limit 2       # paid smoke test (2 POD cards + the rate card)
 python -m backend.unstructured.extract_images                 # paid: every image not already cached
 pip install -r backend/unstructured/requirements.txt          # optional: faiss-cpu + numpy for vector search
-python -m backend.unstructured.build_index                    # vector index (SQLite + FAISS); online model, ~US$0.0005 once
+python -m backend.unstructured.build_index                    # vector index (SQLite + FAISS); paid model, ~US$0.0001 per full build
 python -m backend.unstructured.evals                          # A's 21 eval cases: PASS / FAIL / PENDING
 python -m backend.unstructured.ask                            # type a question, see the rule + emails and the search method
 python -m backend.unstructured.run_log                        # rewrite the run log page (no customer data), free
@@ -78,7 +78,7 @@ shapes rather than guess):
 | `extract_images.py` | Runs POD + rate-card extraction with cache, manifest, telemetry and SQL validation. |
 | `search.py` | `search_emails(query, order_number=None, *, mode)` and `search_policy(query="", effective_date=None, *, category=None, mode)` for C, with exact citations. `mode="hybrid"` (default) fuses keyword + vector ranks; falls back to keyword (labelled in `retrieval`) if the index or endpoint is unavailable. |
 | `vector_index.py` | SQLite (chunks, citations, embedding cache) + FAISS (vectors). Guarded text (no names/addresses) is embedded; rebuilds embed only changes; refuses a stale or damaged index (keyword fallback); files written atomically. Handoff: `docs/03-Handoffs/Ralph_2026-11-17-vector-index.md`. |
-| `build_index.py` | Builds the vector index from the ingest outputs and logs the spend. Default embeddings are online: `text-embedding-3-small` with the team key (only new or changed chunks are sent; a full build is ~25k tokens, ~US$0.0005). With no key, or `A_EMBED_MODEL=local-tfidf-chargram-v1`, the free local model (`local_embed.py`) is used. The live API makes one short query call per complaint type (3 s, one try, logged as `embed_query` in the spend log); if it fails, related emails keep their exact order. |
+| `build_index.py` | Builds the vector index from the ingest outputs and logs the spend. Default embeddings use the paid model `text-embedding-3-small` with the team key (only new or changed chunks are sent; the full build on 24 Nov was 3,830 tokens, about US$0.0001). With no key, or `A_EMBED_MODEL=local-tfidf-chargram-v1`, the free local model (`local_embed.py`) is used. If the paid model fails, the old index is kept and a hint is printed. Free-text searches (`ask`, the evals, the search tools) make one short query call (3 s, one try, logged as `embed_query`); if it fails, hybrid search falls back to keyword. The live API only ranks related emails that name V1/V2, and none of the 90 real emails do, so on the real data it makes no query calls. |
 | `local_embed.py` | Free, offline embeddings with numpy: TF-IDF over words + character n-grams (typo-tolerant, no synonyms). |
 | `ask.py` | Try the search by hand (`python -m backend.unstructured.ask`). |
 | `evals.py` | Runs `evals/developer_a_cases.json`. |

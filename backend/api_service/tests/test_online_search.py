@@ -97,15 +97,70 @@ class OnlineIndexTests(unittest.TestCase):
         sent = [texts for texts, kw in fake_embed_texts.calls if kw.get('tool') == 'embed_query']
         self.assertEqual(sent, [['where is my parcel']])
 
-    def test_online_failure_keeps_the_exact_order(self):
+    def build_online(self):
         settings, embed = self.online()
         with settings, embed:
             embedder, model = vector_index.make_embedder(self.out, tool='embed_index')
             vector_index.build(self.out, model=model, embedder=embedder)
+
+    def failed_query_rows(self):
+        log = self.out / 'spend_log.jsonl'
+        rows = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
+        return [(r['tool'], r['paid_calls'], r['failed_calls']) for r in rows]
+
+    def test_online_failure_keeps_the_exact_order(self):
+        self.build_online()
         cfg = {'api_key': 'test-key', 'base_url': 'http://unused', 'model': 'm', 'embed_model': None}
         with patch.object(llm, 'settings', return_value=cfg), \
-                patch.object(llm, 'embed_texts', side_effect=llm.LLMError('NETWORK', 'down')):
+                patch.object(llm, 'embed_texts', side_effect=llm.LLMError('NETWORK', 'down')) as call:
             self.assertEqual(self.related_email_refs(), ['thrown', 'late'])
+        # The ranking was really attempted (PR #107 review: the old test passed even when it was skipped).
+        self.assertEqual(call.call_args.kwargs['tool'], 'embed_query')
+        self.assertEqual(self.failed_query_rows(), [('embed_query', 0, 1)])
+
+    def test_unexpected_network_error_keeps_the_evidence(self):
+        # PR #107 review: http.client.IncompleteRead is not an OSError, so it used to escape and drop every card.
+        import http.client
+        self.build_online()
+        cfg = {'api_key': 'test-key', 'base_url': 'http://unused', 'model': 'm', 'embed_model': None}
+        with patch.object(llm, 'settings', return_value=cfg), \
+                patch.object(llm, 'embed_texts', side_effect=http.client.IncompleteRead(b'')):
+            self.assertEqual(self.related_email_refs(), ['thrown', 'late'])
+        self.assertEqual(self.failed_query_rows(), [('embed_query', 0, 1)])
+
+    def test_paid_index_without_a_key_is_not_reported_as_available(self):
+        self.build_online()
+        for key, expected in ((None, False), ('test-key', True)):
+            cfg = {'api_key': key, 'base_url': 'http://unused', 'model': 'm', 'embed_model': None}
+            with patch.object(llm, 'settings', return_value=cfg):
+                self.assertIs(self.service.index_available(), expected)
+
+
+class HealthFlagTests(unittest.TestCase):
+    """John's PR #107 review: the health flag must not crash when the evidence service has no index check."""
+
+    def test_stand_in_evidence_service_without_an_index_check_reports_false(self):
+        from fastapi.testclient import TestClient
+        from backend.api_service.app import create_app
+
+        class StandIn:  # like the stand-ins in the API tests: no index_available method
+            pass
+        with tempfile.TemporaryDirectory() as folder:
+            features = TestClient(create_app(None, str(Path(folder) / 's.db'), evidence_service=StandIn())) \
+                .get('/api/health').json()['features']
+        self.assertIs(features['semantic_retrieval'], False)
+
+    def test_evidence_service_answer_is_reported(self):
+        from fastapi.testclient import TestClient
+        from backend.api_service.app import create_app
+
+        class Ready:
+            def index_available(self):
+                return True
+        with tempfile.TemporaryDirectory() as folder:
+            features = TestClient(create_app(None, str(Path(folder) / 's.db'), evidence_service=Ready())) \
+                .get('/api/health').json()['features']
+        self.assertIs(features['semantic_retrieval'], True)
 
 
 if __name__ == '__main__':

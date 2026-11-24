@@ -232,6 +232,28 @@ class VectorIndexTests(unittest.TestCase):
                          [("embed_query", "text-embedding-3-small", 1, 2)])
         self.assertIsNotNone(rows[0]["est_cost_usd"])  # a priced model (2 tokens round to US$0.000000 at 6 places)
 
+    def test_settings_come_from_the_repo_env_wherever_the_command_starts(self):
+        from backend.unstructured import llm
+        with mock.patch.object(llm, "settings", return_value={"api_key": None, "base_url": "u", "model": "m",
+                                                               "embed_model": None}) as settings:
+            vector_index.make_embedder(self.out, tool="embed_index")
+        settings.assert_called_once_with(vector_index.REPO_ROOT)
+
+    def test_paid_model_failure_in_build_index_prints_the_local_model_hint(self):
+        import contextlib
+        import io
+        from backend.unstructured import build_index
+
+        def failing(texts):
+            raise vector_index.VectorUnavailable("EMBED_HTTP_429", "no credit")
+        err = io.StringIO()
+        with mock.patch.object(vector_index, "make_embedder", return_value=(failing, "text-embedding-3-small")), \
+                contextlib.redirect_stderr(err):
+            code = build_index.main(["--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("A_EMBED_MODEL=local-tfidf-chargram-v1", err.getvalue())
+        self.assertFalse((self.out / "spend_log.jsonl").exists())
+
     def test_failed_live_query_is_logged_and_raises_its_code(self):
         from backend.unstructured import llm
         cfg = {"api_key": "k", "base_url": "u", "model": "m", "embed_model": "text-embedding-3-small"}
