@@ -248,10 +248,10 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             outcome = {'status': 'failed', 'summary': 'GPS could not be checked in time or is unavailable.', 'citations': []}
         gps_card = {'key': 'gps', 'title': 'GPS', 'status': outcome['status'], 'summary': outcome['summary'], 'facts': outcome.get('facts', []), 'citations': []}
         if outcome.get('gps'):
-            # Chart data: each ping's distance from the driver's position at delivery (gps.position_at_delivery).
+            # Chart data: each ping's distance from the closest recorded ping (gps.closest_ping).
             gps_card.update({k: outcome[k] for k in ('gps', 'deliveredAt', 'deliveredIndex', 'reference', 'note') if k in outcome})
-            # The model words the computed numbers for the agent; the honest caveat stays.
-            gps_card['summary'] = describe_gps(outcome['numbers']) + ' ' + outcome['summary']
+            # The model words a template around computed slots; the honest caveat stays.
+            gps_card['summary'] = describe_gps(outcome['slots']) + ' ' + outcome['summary']
         for source in outcome['citations']:
             entry = dict(source, n=len(result['citations']) + 1)
             result['citations'].append(entry)

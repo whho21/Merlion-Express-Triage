@@ -112,9 +112,9 @@ class Evidence(BaseModel):
     gps: list[dict] | None = None
     deliveredAt: str | None = None
     # Index of the first ping at or after the delivery time (chart marker) and what
-    # the distances are measured from ('position_at_delivery': the driver's own position).
+    # the distances are measured from ('closest_ping': the closest recorded ping).
     deliveredIndex: int | None = None
-    reference: Literal['position_at_delivery'] | None = None
+    reference: Literal['closest_ping'] | None = None
     note: str | None = None
 
 

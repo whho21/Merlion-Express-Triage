@@ -181,17 +181,16 @@ function DecisionCard({ result }) {
         ))}
       </div>
 
-      {tab === 'internal' ? (
-        <div role="tabpanel" id={panelId('internal')} aria-labelledby={tabId('internal')}>
-          {isRec ? <RecommendationBody rec={d} /> : <ReferralBody referral={d} />}
-          <VerificationStrip result={result} />
-          <p className={styles.recFoot}>Recommendation only. The assistant does not refund, message customers or change orders.</p>
-        </div>
-      ) : (
-        <div role="tabpanel" id={panelId('reply')} aria-labelledby={tabId('reply')}>
-          <ReplyDraft result={result} />
-        </div>
-      )}
+      {/* Both panels stay mounted (hidden when inactive), so the agent's edits to
+          the reply draft survive a look at the internal triage (#111 review). */}
+      <div role="tabpanel" id={panelId('internal')} aria-labelledby={tabId('internal')} hidden={tab !== 'internal'}>
+        {isRec ? <RecommendationBody rec={d} /> : <ReferralBody referral={d} />}
+        <VerificationStrip result={result} />
+        <p className={styles.recFoot}>Recommendation only. The assistant does not refund, message customers or change orders.</p>
+      </div>
+      <div role="tabpanel" id={panelId('reply')} aria-labelledby={tabId('reply')} hidden={tab !== 'reply'}>
+        <ReplyDraft result={result} />
+      </div>
     </div>
   );
 }
@@ -277,17 +276,21 @@ const sgd = (n) => `S$${Number(n).toFixed(2)}`;
 
 // What the customer is told, in customer words. The agent-facing summary
 // ("verify payment before acting") stays on the Internal triage tab.
+// Nothing is promised that has not happened yet (#111 review): a refund still
+// needs payment verification (and approval where required), and a referral is
+// made by the agent, not by the app.
 function outcomeLines(result) {
   const rec = result.recommendation;
   const ref = result.referral;
   if (ref) {
-    return [`We have checked the delivery record and passed your case to our team for a trace.${cite(ref.citations)} We will update you as soon as we hear back.`];
+    return [`Our records show this case needs a further check by our customer service team.${cite(ref.citations)} We will update you once that check is done.`];
   }
   if (rec && /^refund/i.test(rec.action ?? '')) {
     const amount = rec.amount_sgd > 0 ? ` of ${sgd(rec.amount_sgd)}` : '';
-    const lines = [`We have checked the records for this order. We will arrange a refund${amount} for you.${cite(rec.citations)}`];
-    if (rec.approval_required) lines.push('This needs a quick internal approval first. We will confirm with you once it is done.');
-    else if (!amount) lines.push('We will confirm the amount with you shortly.');
+    const lines = [`Based on our records, this order may qualify for a refund${amount}.${cite(rec.citations)}`];
+    const steps = rec.approval_required ? 'verify your payment and obtain an internal approval' : 'verify your payment';
+    lines.push(`Before we can confirm it, we need to ${steps}. We will update you once this is done.`);
+    if (!amount) lines.push('We will also confirm the amount with you.');
     return lines;
   }
   if (rec && /apolog/i.test(rec.action ?? '')) {

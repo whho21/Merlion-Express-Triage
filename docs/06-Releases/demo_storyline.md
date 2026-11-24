@@ -3,7 +3,7 @@
 **Owner:** Jeffrey Kong (D) · **Technical check:** John Phang (C) · **Status:** updated 24 Nov 2026 after the triage screen rework (branch `fix/d-triage-workspace`); v0.3 was updated after the 22 Nov team rehearsal
 **Used for:** project consult (Mon 23 Nov, **3:40–4:00 pm**, Team 2 slot), pitch rehearsal (Tue 24 Nov) and the final demo (Fri 27 Nov: 5-minute pitch, 5-minute live demo, Q&A with the panel playing Priya Nair, Head of Customer Experience).
 
-**Answer wording:** with `CAPSTONE_ANSWER_MODEL=gpt-4o-mini` set in `.env` (team setting from 23 Nov), the model is used mainly to phrase **follow-up answers**. Re-run on 23 Nov with the setting on: the Scene 1 and Scene 3b recommendation cards, Why lines, amounts and citations were **identical** to the runs without it. Recommendations, amounts and citations are decided by the rules. From 24 Nov the model also **words the GPS card's first sentence** from numbers the backend has already computed (closest ping time, minutes from delivery, speed, pings within 200 m). The sentence is rejected if it contains any number that was not given or words such as "address", "customer" or "proves", and a fixed sentence is shown instead. Each call is logged as `gps_summary` in the spend log.
+**Answer wording:** with `CAPSTONE_ANSWER_MODEL=gpt-4o-mini` set in `.env` (team setting from 23 Nov), the model is used mainly to phrase **follow-up answers**. Re-run on 23 Nov with the setting on: the Scene 1 and Scene 3b recommendation cards, Why lines, amounts and citations were **identical** to the runs without it. Recommendations, amounts and citations are decided by the rules. From 24 Nov the model also **writes the GPS card's first sentence as a template** around placeholders (closest ping time, timing, recorded speed, pings within 200 m). It never sees or writes a number: the code fills in every fact. The template is rejected if it contains a number or a claim word (e.g. "stopped", "arrived", "address", "proves"), and a fixed sentence is shown instead (#111 review). Each call is logged as `gps_summary` in the spend log.
 
 **How to read this page:** each demo scene lists the **process steps** first, then the **expected output** (what appears on screen), then the **expected outcome** (what that proves and what the CS agent can now do), and a one-line message for the audience. Section 4 explains the V1/V2 question; section 5 maps Priya's three landmines to the screen; section 6 is a test bank.
 
@@ -13,7 +13,7 @@
 - **Two tabs on the decision card:** **Internal triage** (decision, Why, a "what we checked" row) and **Suggested customer reply** (editable draft, at most two source markers per sentence, no customer name, amber identity reminder, **Reply** button that copies the draft; nothing is sent).
 - **Recent cases** list in the left sidebar replaces the "Resume a recent session" menu.
 - **Order card:** compact, with the identity note as an amber warning. **Sources** and **What the customer claims** fold away in the right column.
-- **Live GPS card:** three new facts (closest ping to delivery time, speed at that ping, pings within 200 m of that position) and a chart of each ping's distance from the driver's GPS position at the recorded delivery time, **not** from the customer's address (the data has no address coordinates). New optional Scene 3c shows it.
+- **Live GPS card:** three new facts (closest recorded ping, speed at that ping, pings within 200 m of the closest ping) and a chart of each ping's distance from the **closest recorded ping** to the delivery time, plotted on real time. It is **not** the driver's known position at delivery and **not** the distance to the customer's address (the data has no address coordinates). New optional Scene 3c shows it.
 
 **Changes from v0.2:** Scene 1 now uses order **30561** (customer service referral, agreed at the 22 Nov rehearsal) instead of 20095, which returns "No recommendation" as worded. 20095 moves to Scene 2, used only to open the delivery photo. Evidence now lists all six cards. New sections 4 (why V1 or V2) and 5 (landmines on screen).
 
@@ -82,7 +82,7 @@
 | Rate card | **Partial**: North / West, 10–25 kg, S$14.20 + GST S$1.28 = S$15.48 | Same |
 | Order card | System V2, order date 2026-05-25, promised 2026-05-28; amber identity note | System V1, order date 2026-01-22, promised 2026-01-23 |
 | Case follow-up | Your question appears at once, then "Checking the saved evidence…", then the answer; the page stays where it was | Same |
-| Suggested customer reply | Order 30561 and the trace wording, no customer name, at most two markers per sentence; **Reply** changes to **Copied!** | Same |
+| Suggested customer reply | Order 30561; "needs a further check by our customer service team" (no trace promised); no customer name, at most two markers per sentence; **Reply** changes to **Copied!** | Same |
 
 **Expected outcome:** the agent sees that the record says delivered, the customer says not arrived, and there is no proof of delivery, so the client's own rule (Q29) sends it for a trace. They ask a follow-up without losing their place and copy a ready reply. Every fact traces to a table row, the GPS log line or the guide row. The agent, not the app, chose the order, guided by the dates.
 
@@ -179,11 +179,11 @@ The banner still reads "Partly answered" because some sources (POD, related emai
 |---|---|
 | Decision card | **Refund S$15.48 · Agent can action**: the recorded delivery is at least two calendar days late; rate card and GST applied |
 | Delivery record | **Found**: 2026-06-14 14:13, DELIVERED, late **Yes** |
-| GPS | **Partial**: worded first sentence; **4** matching pings; closest ping **14:28 (15 min after delivery)**, **35 km/h**, **1 of 4** within 200 m of that position; chart with the **delivered 14:13** line; note that distances are from the driver's GPS position at the delivery time, not the customer's address |
+| GPS | **Partial**: worded first sentence; **4** matching pings; closest recorded ping **14:28 (15 min after delivery)**, **35 km/h**, **1 of 4** within 200 m of the closest ping; chart on real time with the **delivered 14:13** line; note that distances are from the closest recorded ping, not the driver's known position at delivery or the customer's address |
 | Rate card | **Partial**: North / West, 10–25 kg, S$14.20 + GST S$1.28 = S$15.48 |
-| Hover | Each dot: time, distance from the driver's position at delivery time, speed |
+| Hover | Each dot: time, distance from the closest recorded ping, speed |
 | Follow-up | The GPS sentence appears in the conversation; the page doesn't move |
-| Suggested customer reply | "We will arrange a refund of S$15.48 for you." with at most two markers; no customer name |
+| Suggested customer reply | "Based on our records, this order may qualify for a refund of S$15.48." then "Before we can confirm it, we need to verify your payment…" (nothing promised before checks); at most two markers; no customer name; edits kept when switching tabs |
 
 **Expected outcome:** the agent sees whether the driver was moving or close by around the delivery time, in one plain sentence and one chart, and knows exactly what GPS can't prove.
 
@@ -367,8 +367,8 @@ Share the browser window only, and don't read customer names aloud.
 | Can an agent go back to an earlier case? | Yes: **Recent cases** in the left sidebar lists the last five; one click reopens each from the server. | Jeffrey |
 | Did it just email the customer? | No. **Reply** copies the draft; the agent checks identity and sends it from their own email. The app never messages customers. | Jeffrey |
 | Why does it always say "Partly answered"? | Every live case has something we can't verify (complaint text withheld, GPS alignment not vendor-confirmed, payment unconfirmed). The app says so instead of pretending; the decision itself is complete. | Jeffrey / John |
-| How far was the driver from the customer? | We can't say: the data has no address coordinates. The chart shows distance from the driver's own GPS position at the recorded delivery time, and says so. | Jeffrey |
-| Where is the model used? | Two places, both bounded: it chooses between reviewed phrases for decision follow-ups, and it words the GPS card's first sentence from computed numbers, checked before display. Decisions and amounts are always rules. | John / Jeffrey |
+| How far was the driver from the customer? | We can't say: the data has no address coordinates. The chart shows distance from the closest recorded GPS ping to the delivery time (which can be up to an hour away), and says so. | Jeffrey |
+| Where is the model used? | Two places, both bounded: it chooses between reviewed phrases for decision follow-ups, and it writes the GPS card's sentence as a template around placeholders; the code fills in every fact, and the template is rejected if it adds numbers or claims (e.g. "stopped", "arrived"). Decisions and amounts are always rules. | John / Jeffrey |
 | What if someone else emails about my order? | See section 5: owner shown from records; the agent confirms identity first. | Jeffrey |
 | What about PDPA? | Phone, NRIC and unit numbers are masked; email text isn't stored; photos open only for orders cited in that session; names appear only after the order is confirmed (Q40b); non-complaint lookups are refused (Q40a). | Jeffrey / John |
 | How good is the data? | 505 case-log rows cleaned to 500 cases (duplicates merged); 5 cases have no zone and 38 no driver, so dashboard totals by zone or driver don't add up to 500, and unknowns are shown, not dropped. | Jenn |

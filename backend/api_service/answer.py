@@ -72,43 +72,57 @@ def select_answer(outcome):
 
 
 # ---- GPS card wording -------------------------------------------------------
-# The backend computes every GPS number (gps.position_at_delivery); the model only words
-# them for the agent. Anything it adds that was not given is rejected.
-GPS_BANNED = re.compile(r'\b(address|customer|home|door|proves?|proof|confirm\w*|definitely|certainly|guarantee\w*)\b', re.I)
+# The backend computes every GPS fact (gps.closest_ping) as display slots. The
+# model only writes the sentence around {placeholders}; it never sees or writes a
+# number, and its own words may not describe timing, movement, distance or the
+# customer (#111 review: a number check alone does not check meaning). The slots
+# are filled in by code after the template passes.
+GPS_SLOTS = {
+    'closest_ping_time': 'time (HH:MM, Singapore) of the recorded GPS ping closest to the recorded delivery time',
+    'timing': 'how far that ping is from the recorded delivery time, e.g. "N min after the recorded delivery time"',
+    'movement': 'the speed recorded at that ping, e.g. "at a recorded speed of N km/h"',
+    'near_count': 'how many of the pings in the hour around delivery are within the radius, e.g. "N of M pings"',
+    'radius': 'the radius used for that count, in metres',
+}
+GPS_REQUIRED = ('closest_ping_time', 'timing', 'movement', 'near_count')
+GPS_FALLBACK = ('The closest recorded GPS ping was at {closest_ping_time}, {timing}, {movement}; '
+                '{near_count} in the hour around delivery were within {radius} of it.')
+# Words that would add a claim the slots do not make.
+GPS_CLAIM_WORDS = re.compile(
+    r"\b(stop\w*|stationary|parked|idle|wait\w*|moving|move\w*|drov\w*|driv(?:e|es|ing)|travel\w*|arriv\w*|left|"
+    r"reach\w*|near\w*|far|away|close|closer|before|after|early|earlier|late|later|delivered|address|customer|home|"
+    r"door|block|prove\w*|proof|confirm\w*|shows?|showed|definitely|certainly|clearly|likely|probably|guarantee\w*)\b",
+    re.I)
 
 
-def gps_fallback(n):
-    """Deterministic sentence used when the model is off, fails or adds facts."""
-    when = ('at the delivery time' if n['closest_ping_is'] == 'at'
-            else f"{n['minutes_from_delivery']} min {n['closest_ping_is']} delivery")
-    return (f"The driver's closest GPS ping was at {n['closest_ping_time']}, {when}, at "
-            f"{n['speed_at_closest_ping_kmh']} km/h; {n['pings_within_200m_of_stop']} of {n['pings_in_window']} "
-            f"pings in the hour around delivery were within 200 m of that position.")
-
-
-def _allowed_numbers(n):
-    allowed = {'200', '1'}  # the 200 m band and "one hour"
-    for value in n.values():
-        text = str(value)
-        allowed.add(text)
-        allowed.update(re.findall(r'\d+', text))
-    return allowed
-
-
-def gps_words_ok(text, n):
-    """[guard] one short sentence, only the given numbers, no claims about the customer."""
-    if not isinstance(text, str):
+def gps_template_ok(template):
+    """[guard] placeholders only for facts: no digits, no claim words, each required slot once."""
+    if not isinstance(template, str):
         return False
-    text = text.strip()
-    if not 20 <= len(text) <= 300 or '\n' in text or GPS_BANNED.search(text):
+    template = template.strip()
+    if not 20 <= len(template) <= 240 or '\n' in template or not template.endswith('.'):
         return False
-    allowed = _allowed_numbers(n)
-    return all(tok in allowed for tok in re.findall(r'\d+(?::\d+)?', text))
+    names = re.findall(r'\{(\w+)\}', template)
+    if any(n not in GPS_SLOTS for n in names) or any(names.count(r) != 1 for r in GPS_REQUIRED):
+        return False
+    words = re.sub(r'\{\w+\}', ' ', template)
+    if re.search(r'[0-9{}]', words) or GPS_CLAIM_WORDS.search(words):
+        return False
+    return True
 
 
-def describe_gps(numbers):
+def fill_gps(template, slots):
+    return re.sub(r'\{(\w+)\}', lambda m: slots[m.group(1)], template)
+
+
+def gps_fallback(slots):
+    """Deterministic sentence used when the model is off, fails or its template is rejected."""
+    return fill_gps(GPS_FALLBACK, slots)
+
+
+def describe_gps(slots):
     """One plain sentence about the GPS facts for the agent; never raises."""
-    fallback = gps_fallback(numbers)
+    fallback = gps_fallback(slots)
     root = Path(__file__).resolve().parents[2]
     model = os.environ.get('CAPSTONE_ANSWER_MODEL', read_dotenv(root / '.env').get('CAPSTONE_ANSWER_MODEL', ''))
     try:
@@ -118,16 +132,16 @@ def describe_gps(numbers):
     key, base = config['api_key'], config['base_url']
     if not key or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', model):
         return fallback
-    # [guard] the model sees only computed, non-personal numbers (no order, driver,
-    # customer or address), and its sentence is checked before it is shown.
+    # [guard] the model receives only the placeholder names and what they mean:
+    # no numbers, no order, driver, customer or address.
     payload = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 80, 'messages': [
         {'role': 'system', 'content': (
-            'You write one plain English sentence (under 40 words) for a customer-service agent, describing '
-            'driver GPS facts around a recorded delivery time. Use only the numbers given, with the units given '
-            '(times are Singapore time, distances in metres from the driver\'s own GPS position at the delivery time; '
-            'the driver may have been moving, so do not call it a stop). '
-            'Do not mention the customer, the address or the door, and do not say the GPS proves or confirms anything.')},
-        {'role': 'user', 'content': json.dumps(numbers)}]}).encode()
+            'Write one plain English sentence template (under 30 words) for a customer-service agent about GPS '
+            'records around a recorded delivery time. Use each of these placeholders exactly once, written in curly '
+            'braces: {closest_ping_time}, {timing}, {movement}, {near_count}; you may also use {radius}. Do not write '
+            'any numbers or times yourself, and do not describe timing, movement, distance, the delivery outcome or '
+            'the customer except through the placeholders. Return only the sentence.')},
+        {'role': 'user', 'content': json.dumps(GPS_SLOTS)}]}).encode()
     request = urllib.request.Request(base.rstrip('/') + '/chat/completions', data=payload,
         headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
     try:
@@ -137,8 +151,8 @@ def describe_gps(numbers):
             return fallback
         parsed = json.loads(body)
         log_gps_spend(model, parsed.get('usage'))
-        text = parsed['choices'][0]['message']['content'].strip()
-        return text if gps_words_ok(text, numbers) else fallback
+        template = parsed['choices'][0]['message']['content'].strip()
+        return fill_gps(template, slots) if gps_template_ok(template) else fallback
     except Exception:
         return fallback
 

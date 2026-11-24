@@ -14,11 +14,12 @@ REFS = (REF, 'data/logs/gps_pings_sample.jsonl')
 
 SUMMARY = ('GPS records fall within one hour under the team’s conditional time alignment (an extra eight hours after '
            'UTC-to-Singapore conversion); vendor confirmation is absent. Proximity to the delivery address cannot be determined.')
-# [honest] the chart's reference point is the driver's own GPS position at the
-# recorded delivery time (the driver may still be moving): the data has no
-# coordinates for customer addresses.
-STOP_NOTE = ('Distances are measured from the driver’s GPS position at the recorded delivery time, '
-             'not from the customer’s address: the data has no address coordinates.')
+# [honest] the chart's reference point is the closest recorded ping to the delivery
+# time, which can be up to an hour away. It is not the driver's known position at
+# delivery, and there are no coordinates for customer addresses (#111 review).
+REFERENCE_NOTE = ('Distances are measured from the closest recorded GPS ping to the delivery time, which can be up to '
+                  'an hour away. They are not the driver’s known position at delivery and not the distance to the '
+                  'customer’s address: the data has no address coordinates.')
 NEAR_M = 200
 
 
@@ -30,37 +31,38 @@ def metres(lat1, lon1, lat2, lon2):
     return 6_371_000 * 2 * math.asin(min(1.0, math.sqrt(a)))
 
 
-def position_at_delivery(window, delivery):
-    """Chart points and plain facts for the pings in the window.
+def closest_ping(window, delivery):
+    """Chart points, facts and display slots for the pings in the window.
 
-    The reference is the ping closest in time to the recorded delivery (the
-    driver's position then, not necessarily a stop); every ping's distance is
-    measured from it. Numbers only, no personal data.
+    The reference is the recorded ping closest in time to the delivery; every
+    ping's distance is measured from it. Each point carries its minutes from the
+    recorded delivery ('m') so the chart can plot real time, not equal spacing.
+    Numbers only, no personal data.
     """
     pings = sorted(window, key=lambda p: (p[0], p[4]))
-    stop = min(pings, key=lambda p: (abs(p[0] - delivery), p[4]))
-    points = [{'t': t.strftime('%H:%M'), 'dist': round(metres(stop[1], stop[2], lat, lon)), 'speed': round(speed)}
+    ref = min(pings, key=lambda p: (abs(p[0] - delivery), p[4]))
+    points = [{'t': t.strftime('%H:%M'), 'm': round((t - delivery).total_seconds() / 60),
+               'dist': round(metres(ref[1], ref[2], lat, lon)), 'speed': round(speed)}
               for t, lat, lon, speed, _ in pings]
-    gap = round((stop[0] - delivery).total_seconds() / 60)
+    gap = round((ref[0] - delivery).total_seconds() / 60)
     near = sum(1 for p in points if p['dist'] <= NEAR_M)
     delivered_index = next((i for i, p in enumerate(pings) if p[0] >= delivery), len(pings))
-    when = 'at the delivery time' if gap == 0 else f'{abs(gap)} min {"before" if gap < 0 else "after"} delivery'
-    numbers = {
-        'pings_in_window': len(points),
-        'delivered_at': delivery.strftime('%H:%M'),
-        'closest_ping_time': stop[0].strftime('%H:%M'),
-        'minutes_from_delivery': abs(gap),
-        'closest_ping_is': 'before' if gap < 0 else 'after' if gap > 0 else 'at',
-        'speed_at_closest_ping_kmh': round(stop[3]),
-        'pings_within_200m_of_stop': near,
-        'farthest_ping_from_stop_m': max(p['dist'] for p in points),
+    timing = ('at the recorded delivery time' if gap == 0
+              else f'{abs(gap)} min {"before" if gap < 0 else "after"} the recorded delivery time')
+    # Display slots: the only factual text the GPS sentence may contain (answer.describe_gps).
+    slots = {
+        'closest_ping_time': ref[0].strftime('%H:%M'),
+        'timing': timing,
+        'movement': f'at a recorded speed of {round(ref[3])} km/h',
+        'near_count': f'{near} of {len(points)} pings',
+        'radius': f'{NEAR_M} m',
     }
     facts = [
-        ('Closest ping to delivery time', f'{numbers["closest_ping_time"]} ({when})'),
-        ('Speed at that ping', f'{numbers["speed_at_closest_ping_kmh"]} km/h'),
-        (f'Pings within {NEAR_M} m of that position', f'{near} of {len(points)}'),
+        ('Closest recorded ping', f'{slots["closest_ping_time"]} ({timing.replace(" the recorded delivery time", " delivery")})'),
+        ('Speed at that ping', f'{round(ref[3])} km/h'),
+        (f'Pings within {NEAR_M} m of the closest ping', f'{near} of {len(points)}'),
     ]
-    return {'points': points, 'facts': facts, 'line': stop[4], 'delivered_index': delivered_index, 'numbers': numbers}
+    return {'points': points, 'facts': facts, 'line': ref[4], 'delivered_index': delivered_index, 'slots': slots}
 
 
 def lookup(driver_code, delivered_time=None, path=None):
@@ -109,12 +111,12 @@ def lookup(driver_code, delivered_time=None, path=None):
                 window.append((aligned, lat, lon, speed, number))
         if not matches:
             return {'status': 'not_found', 'summary': 'No GPS records for the verified driver were found within one hour under the team’s conditional time alignment.', 'citations': [], 'version': hashlib.sha256(raw).hexdigest(), 'ref': ref}
-        stop = position_at_delivery(window, delivery)
+        closest = closest_ping(window, delivery)
         return {'status': 'partial', 'summary': SUMMARY,
-                'facts': [('Matching pings in conditional window', str(len(matches)))] + stop['facts'],
-                'citations': [{'source_id': 'log:gps', 'type': 'log', 'ref': ref, 'locator': f'line:{stop["line"]}', 'record_key': {'driver_code': driver_code}}],
-                'gps': stop['points'], 'deliveredAt': delivery.strftime('%H:%M'), 'deliveredIndex': stop['delivered_index'],
-                'reference': 'position_at_delivery', 'note': STOP_NOTE, 'numbers': stop['numbers'],
+                'facts': [('Matching pings in conditional window', str(len(matches)))] + closest['facts'],
+                'citations': [{'source_id': 'log:gps', 'type': 'log', 'ref': ref, 'locator': f'line:{closest["line"]}', 'record_key': {'driver_code': driver_code}}],
+                'gps': closest['points'], 'deliveredAt': delivery.strftime('%H:%M'), 'deliveredIndex': closest['delivered_index'],
+                'reference': 'closest_ping', 'note': REFERENCE_NOTE, 'slots': closest['slots'],
                 'version': hashlib.sha256(raw).hexdigest(), 'ref': ref}
     except (OSError, ValueError, TypeError, OverflowError):
         return {'status': 'failed', 'summary': 'GPS source is unavailable or invalid.', 'citations': []}
