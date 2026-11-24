@@ -9,6 +9,9 @@ export const initialTriageState = {
   sessionId: null,
   history: [], // [{ role: 'user'|'assistant', text, at }]
   lastRequest: null, // { kind: 'submit'|'followUp'|'recover', payload } — used by Retry
+  // Session opened from "Resume" or the Recent cases list. Its own email date is not
+  // kept (client Q32), so a date typed for a new draft must not drive its hints.
+  resumedSessionId: null,
 };
 
 export function triageReducer(state, action) {
@@ -26,7 +29,7 @@ export function triageReducer(state, action) {
         phase: 'submitting',
         error: null,
         lastRequest: action.request,
-        ...(action.request?.kind === 'submit' ? { result: null, sessionId: null, history: [] } : {}),
+        ...(action.request?.kind === 'submit' ? { result: null, sessionId: null, history: [], resumedSessionId: null } : {}),
       };
 
     case 'requestSucceeded': {
@@ -68,6 +71,7 @@ export function triageReducer(state, action) {
         result: action.result,
         sessionId: action.result.session_id,
         emailText: '',
+        resumedSessionId: action.result.session_id,
         history: [{ role: 'system', text: 'Session recovered after restart.', at: -1 }, ...saved],
       };
     }
