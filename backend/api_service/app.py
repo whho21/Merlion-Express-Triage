@@ -21,7 +21,7 @@ from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
 from .rates import CENT
-from .answer import PHRASES, select_answer
+from .answer import PHRASES, select_answer, describe_gps
 from .client_rules import citation as client_citation
 from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
@@ -247,6 +247,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         except DependencyError:
             outcome = {'status': 'failed', 'summary': 'GPS could not be checked in time or is unavailable.', 'citations': []}
         gps_card = {'key': 'gps', 'title': 'GPS', 'status': outcome['status'], 'summary': outcome['summary'], 'facts': outcome.get('facts', []), 'citations': []}
+        if outcome.get('gps'):
+            # Chart data: each ping's distance from the driver's position at delivery (gps.position_at_delivery).
+            gps_card.update({k: outcome[k] for k in ('gps', 'deliveredAt', 'deliveredIndex', 'reference', 'note') if k in outcome})
+            # The model words the computed numbers for the agent; the honest caveat stays.
+            gps_card['summary'] = describe_gps(outcome['numbers']) + ' ' + outcome['summary']
         for source in outcome['citations']:
             entry = dict(source, n=len(result['citations']) + 1)
             result['citations'].append(entry)

@@ -1,75 +1,67 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CitationList, CitationRefs } from './Citations.jsx';
-import StatusBanner from './StatusBanner.jsx';
 import GpsTimeline from '../charts/GpsTimeline.jsx';
 import { daysBefore } from '../../utils/emailDate.js';
 import styles from './Triage.module.css';
 
 const EVIDENCE_ICON = { found: '✓', partial: '!', not_found: '∅', failed: '✕', ambiguous: '?' };
 const EVIDENCE_TEXT = { found: 'Found', partial: 'Partial', not_found: 'Not on file', failed: 'Failed', ambiguous: 'Ambiguous' };
+// Short labels for the one-line verification summary on the decision card.
+const CHECK_LABEL = { delivery: 'Delivery', pod: 'POD', gps: 'GPS', rate: 'Rate card' };
 
-export default function ResultView({ result, onChooseCandidate, onFollowUp, busy, emailDate, onChangeOrder }) {
+// Both wordings of the "cannot answer" reply (PHRASES in backend answer.py), so the
+// help line shows for either one. The why / next-step topics are only offered when
+// the case has a decision to explain (John's #105 review, points 1 and 2).
+const CANNOT_ANSWER = ['cannot be answered from the saved verified evidence', 'evidence is insufficient to answer this question'];
+const isCannotAnswer = (text) => CANNOT_ANSWER.some((p) => String(text).includes(p));
+const answerHelp = (hasDecision) =>
+  `I can answer about: proof of delivery, GPS, rate card, delivery record, related emails${hasDecision ? ', or why / what to do next' : ''}.`;
+
+/**
+ * One case workspace. Left: the decision (pinned on wide screens), then the evidence.
+ * Right: the order, sources, and one follow-up thread with its input pinned at the
+ * bottom. The component stays mounted while a follow-up runs (TriagePage), so the
+ * agent keeps their place; only the thread shows the wait.
+ */
+export default function ResultView({ result, history = [], pending = null, onChooseCandidate, onFollowUp, busy, emailDate, onChangeOrder }) {
+  const decision = result.recommendation ?? result.referral ?? null;
+  const canAsk = Boolean(result.session_id) && ['found', 'partial'].includes(result.status);
+
   return (
     <div className={styles.result}>
-      <StatusBanner result={result} />
-
-      {result.recovered && (
-        <p className={styles.mutedText} role="note">
-          Recovered from the server after a restart. The original email is not stored (privacy), so the form is empty;
-          the saved result below is unchanged.
-        </p>
-      )}
-
-      {/* Issue #60: the API keeps one verified order per session, so changing the
-          order means triaging the same email again; this does it in one click. */}
-      {onChangeOrder && (
-        <p className={styles.mutedText} role="note">
-          Picked the wrong order?{' '}
-          <button type="button" className="btn" onClick={onChangeOrder} disabled={busy}>
-            Choose a different order
-          </button>
-        </p>
-      )}
-
-      {result.follow_up_answer && (
-        <div className={`card ${styles.answerCard}`}>
-          <span className={styles.kicker}>Follow-up answer</span>
-          <p>{result.follow_up_answer}
-            {String(result.follow_up_answer).includes(CANNOT_ANSWER) && (
-              <small style={{ display: 'block', marginTop: 6, opacity: 0.75 }}>{ANSWER_HELP}</small>
-            )}</p>
-        </div>
-      )}
-
       <div className={styles.resultGrid}>
         <div className={styles.mainCol}>
+          {result.recovered && (
+            <p className={styles.mutedText} role="note">
+              Reopened from the server. The original email is not stored (privacy); the saved result below is unchanged.
+            </p>
+          )}
+
+          {/* Issue #60: the API keeps one verified order per session, so changing the
+              order means triaging the same email again; this does it in one click. */}
+          {onChangeOrder && (
+            <p className={styles.mutedText} role="note">
+              Picked the wrong order?{' '}
+              <button type="button" className="btn" onClick={onChangeOrder} disabled={busy}>
+                Choose a different order
+              </button>
+            </p>
+          )}
+
           {result.status === 'ambiguous' && result.candidates?.length > 0 && (
             <CandidatePicker result={result} onChoose={onChooseCandidate} busy={busy} emailDate={emailDate} />
           )}
 
-          {result.recommendation && <RecommendationCard rec={result.recommendation} />}
+          {decision && <DecisionCard key={`${result.session_id}:${decision.summary}`} result={result} />}
 
-          {result.referral && (
-            <div className={`card ${styles.recCard}`}>
-              <span className={styles.kicker}>Customer service referral</span>
-              <p>{result.referral.summary} <CitationRefs ids={result.referral.citations} /></p>
-              {result.referral.rationale && (
-                <p className={styles.recWhy}>
-                  <strong>Why: </strong>
-                  {result.referral.rationale}
-                </p>
-              )}
-            </div>
-          )}
-
-          {!result.recommendation && !result.referral && !result.abstention && ['found', 'partial'].includes(result.status) && (
+          {!decision && !result.abstention && ['found', 'partial'].includes(result.status) && (
             <div className={`card ${styles.abstainCard}`}>
               <span className={styles.kicker}>Recommendation pending</span>
               <p>The assistant has not produced a policy-based recommendation for this complaint yet.</p>
             </div>
           )}
 
-          {result.abstention && !result.recommendation && !result.referral && (
+          {result.abstention && !decision && (
             <div className={`card ${styles.abstainCard}`}>
               <span className={styles.kicker}>{result.status === 'refused' ? 'Why this was refused' : 'No recommendation'}</span>
               <p>{result.abstention.reason}</p>
@@ -77,6 +69,10 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
                 <p className={styles.mutedText}>Masked: {result.guardrail.pii_masked.join(', ')}</p>
               )}
             </div>
+          )}
+
+          {result.session_id && result.status === 'ambiguous' && !result.candidates?.length && (
+            <ReplyBox question={result.clarification?.question} hint={result.clarification?.hint} onReply={onFollowUp} busy={busy} />
           )}
 
           {result.conflicts?.length > 0 && <Conflicts conflicts={result.conflicts} />}
@@ -102,40 +98,107 @@ export default function ResultView({ result, onChooseCandidate, onFollowUp, busy
               </ul>
             </div>
           )}
-
-          {result.session_id && ['found', 'partial'].includes(result.status) && <FollowUpBox onAsk={onFollowUp} busy={busy} />}
-          {result.session_id && result.status === 'ambiguous' && !result.candidates?.length && (
-            <ReplyBox question={result.clarification?.question} hint={result.clarification?.hint} onReply={onFollowUp} busy={busy} />
-          )}
         </div>
 
-        <aside className={styles.sideCol}>
+        <aside className={styles.sideCol} aria-label="Case details and follow-up">
           {result.order && <OrderCard order={result.order} />}
-          {result.complaint?.claims?.length > 0 && (
-            <div className={`card ${styles.sideCard}`}>
-              <h3 className={styles.h3}>
-                What the customer claims <CitationRefs ids={result.complaint.citations} />
-              </h3>
-              <ul className={styles.claims}>
-                {result.complaint.claims.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <div className={`card ${styles.sideCard}`}>
-            <h3 className={styles.h3}>Sources</h3>
-            <CitationList citations={result.citations} sessionId={result.session_id} />
+
+          <div className={styles.sideFolds}>
+            {result.complaint?.claims?.length > 0 && (
+              <details className={`card ${styles.fold}`}>
+                <summary className={styles.foldSummary}>
+                  What the customer claims ({result.complaint.claims.length})
+                </summary>
+                <div className={styles.foldBody}>
+                  <ul className={styles.claims}>
+                    {result.complaint.claims.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                  <p className={styles.mutedText}>
+                    Source <CitationRefs ids={result.complaint.citations} />
+                  </p>
+                </div>
+              </details>
+            )}
+            <details className={`card ${styles.fold}`}>
+              <summary className={styles.foldSummary}>Sources ({result.citations?.length ?? 0})</summary>
+              <div className={styles.foldBody}>
+                <CitationList citations={result.citations} sessionId={result.session_id} />
+              </div>
+            </details>
           </div>
+
+          {result.session_id && (
+            <section className={`card ${styles.threadCard}`} aria-label="Case follow-up">
+              <FollowUpThread history={history} pending={pending} hasDecision={Boolean(decision)} />
+              {canAsk && <FollowUpBox onAsk={onFollowUp} busy={busy} />}
+            </section>
+          )}
         </aside>
       </div>
     </div>
   );
 }
 
-function RecommendationCard({ rec }) {
+/* ---------- decision ---------- */
+
+function DecisionCard({ result }) {
+  const [tab, setTab] = useState('internal');
+  const isRec = Boolean(result.recommendation);
+  const d = result.recommendation ?? result.referral;
+  const tabId = (t) => `decision-tab-${t}`;
+  const panelId = (t) => `decision-panel-${t}`;
+  const tabs = [
+    ['internal', 'Internal triage'],
+    ['reply', 'Suggested customer reply'],
+  ];
+
   return (
-    <div className={`card ${styles.recCard}`}>
+    <div className={`card ${styles.recCard} ${styles.decisionCard}`}>
+      <div className={styles.tabs} role="tablist" aria-label="Decision views">
+        {tabs.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={tabId(key)}
+            aria-selected={tab === key}
+            aria-controls={panelId(key)}
+            tabIndex={tab === key ? 0 : -1}
+            className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
+            onClick={() => setTab(key)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                const next = tab === 'internal' ? 'reply' : 'internal';
+                setTab(next);
+                document.getElementById(tabId(next))?.focus();
+              }
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'internal' ? (
+        <div role="tabpanel" id={panelId('internal')} aria-labelledby={tabId('internal')}>
+          {isRec ? <RecommendationBody rec={d} /> : <ReferralBody referral={d} />}
+          <VerificationStrip result={result} />
+          <p className={styles.recFoot}>Recommendation only. The assistant does not refund, message customers or change orders.</p>
+        </div>
+      ) : (
+        <div role="tabpanel" id={panelId('reply')} aria-labelledby={tabId('reply')}>
+          <ReplyDraft result={result} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecommendationBody({ rec }) {
+  return (
+    <>
       <div className={styles.recTop}>
         <span className={styles.kicker}>Recommended resolution · for CS to action</span>
         {rec.approval_required ? (
@@ -157,10 +220,154 @@ function RecommendationCard({ rec }) {
         <strong>Why: </strong>
         {rec.rationale} <CitationRefs ids={rec.citations} />
       </p>
-      <p className={styles.recFoot}>Recommendation only. The assistant does not refund, message customers or change orders.</p>
+    </>
+  );
+}
+
+function ReferralBody({ referral }) {
+  return (
+    <>
+      <div className={styles.recTop}>
+        <span className={styles.kicker}>Customer service referral</span>
+        <span className={`${styles.pill} ${styles.pillWarn}`}>
+          <span aria-hidden="true">↗</span> Refer to CS
+        </span>
+      </div>
+      <div className={styles.recAction}>
+        <span className={styles.recVerb}>Refer</span>
+      </div>
+      <p className={styles.recSummary}>
+        {referral.summary} <CitationRefs ids={referral.citations} />
+      </p>
+      {referral.rationale && (
+        <p className={styles.recWhy}>
+          <strong>Why: </strong>
+          {referral.rationale}
+        </p>
+      )}
+    </>
+  );
+}
+
+// One scannable line: what was checked and how it came out (icon + word, never colour alone).
+function VerificationStrip({ result }) {
+  const items = [];
+  if (result.order) {
+    items.push({ key: 'order', label: `Order ${String(result.order.system_version).toUpperCase()}-${result.order.order_id}`, status: 'found' });
+  }
+  for (const ev of result.evidence ?? []) {
+    items.push({ key: ev.key, label: CHECK_LABEL[ev.key] ?? ev.title, status: ev.status });
+  }
+  if (items.length === 0) return null;
+  return (
+    <ul className={styles.checkStrip} aria-label="What we checked">
+      {items.map((it) => (
+        <li key={it.key} className={`${styles.checkItem} ${styles[`check_${it.status}`] ?? ''}`}>
+          <span aria-hidden="true">{EVIDENCE_ICON[it.status] ?? '•'}</span> {it.label}
+          <span className="visually-hidden"> — {EVIDENCE_TEXT[it.status] ?? it.status}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// At most two markers per sentence: enough to trace, not cluttering the email.
+const cite = (ids) => (ids?.length ? ` ${ids.slice(0, 2).map((n) => `[${n}]`).join('')}` : '');
+const sgd = (n) => `S$${Number(n).toFixed(2)}`;
+
+// What the customer is told, in customer words. The agent-facing summary
+// ("verify payment before acting") stays on the Internal triage tab.
+function outcomeLines(result) {
+  const rec = result.recommendation;
+  const ref = result.referral;
+  if (ref) {
+    return [`We have checked the delivery record and passed your case to our team for a trace.${cite(ref.citations)} We will update you as soon as we hear back.`];
+  }
+  if (rec && /^refund/i.test(rec.action ?? '')) {
+    const amount = rec.amount_sgd > 0 ? ` of ${sgd(rec.amount_sgd)}` : '';
+    const lines = [`We have checked the records for this order. We will arrange a refund${amount} for you.${cite(rec.citations)}`];
+    if (rec.approval_required) lines.push('This needs a quick internal approval first. We will confirm with you once it is done.');
+    else if (!amount) lines.push('We will confirm the amount with you shortly.');
+    return lines;
+  }
+  if (rec && /apolog/i.test(rec.action ?? '')) {
+    return [`We have checked the delivery record for this order, and we are sorry it did not arrive as promised.${cite(rec.citations)}`];
+  }
+  // Other actions (e.g. re-delivery): the summary, for the agent to reword.
+  return [`We have checked the delivery record for this order. ${(rec ?? ref).summary}${cite((rec ?? ref).citations)}`];
+}
+
+// Draft built only from verified fields on the result. No customer name: the sender
+// is not yet confirmed as the order's customer (PDPA).
+function buildReplyDraft(result) {
+  const order = result.order;
+  const lines = ['Dear customer,', ''];
+  if (order) {
+    const due = order.promised_date ? `, which was due on ${order.promised_date}` : '';
+    lines.push(`Thank you for contacting Merlion Express about order ${order.order_id}${due}.${cite(order.citations)}`);
+  } else {
+    lines.push('Thank you for contacting Merlion Express about your delivery.');
+  }
+  for (const line of outcomeLines(result)) lines.push('', line);
+  if (!result.referral) lines.push('', 'Please let us know if there is anything else we can help with.');
+  lines.push('', 'Kind regards,', 'Merlion Express Customer Service');
+  return lines.join('\n');
+}
+
+function ReplyDraft({ result }) {
+  const [text, setText] = useState(() => buildReplyDraft(result));
+  const [copied, setCopied] = useState(false);
+  const areaRef = useRef(null);
+  const timer = useRef(null);
+
+  useEffect(() => {
+    const t = timer;
+    return () => clearTimeout(t.current);
+  }, []);
+
+  async function copy() {
+    let ok;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      // Clipboard API blocked (e.g. plain http): fall back to selecting the text.
+      areaRef.current?.select();
+      ok = Boolean(document.execCommand?.('copy'));
+    }
+    if (!ok) return; // text stays selected, so Ctrl+C still works
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className={styles.replyDraft}>
+      {result.order?.customer && (
+        <p className={styles.identityWarn} role="note">
+          <span aria-hidden="true">⚠</span> Confirm sender identity before sending customer details.
+        </p>
+      )}
+      <label htmlFor="reply-draft" className={styles.kicker}>
+        Draft reply · edit before sending
+      </label>
+      <textarea id="reply-draft" ref={areaRef} className={styles.replyArea} rows={9} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className={styles.replyActions}>
+        <p className={styles.mutedText}>
+          [n] markers point to the Sources list. Remove them before sending if the customer does not need them.
+        </p>
+        <button type="button" className="btn btn-primary" onClick={copy} title="Copies the draft so you can paste it into your email">
+          {copied ? 'Copied!' : 'Reply'}
+        </button>
+        <span className="visually-hidden" aria-live="polite">
+          {copied ? 'Reply copied to the clipboard' : ''}
+        </span>
+      </div>
     </div>
   );
 }
+
+/* ---------- clarification ---------- */
 
 // Plain-language gap between an order's creation and the email (Issue #60).
 const describeGap = (d) => {
@@ -267,7 +474,7 @@ function EvidenceCard({ ev }) {
               ))}
             </dl>
           )}
-          {ev.gps && <GpsTimeline points={ev.gps} deliveredAt={ev.deliveredAt} />}
+          {ev.gps?.length > 0 && <GpsTimeline points={ev.gps} deliveredAt={ev.deliveredAt} deliveredIndex={ev.deliveredIndex} reference={ev.reference} />}
           {ev.note && <p className={styles.mutedText}>{ev.note}</p>}
         </>
       )}
@@ -277,55 +484,88 @@ function EvidenceCard({ ev }) {
 
 const show = (v) => (v === null || v === undefined || v === '' ? 'Not available' : v);
 
+/* ---------- side column ---------- */
+
 function OrderCard({ order }) {
+  const facts = [
+    ['Order no.', order.order_id],
+    ['Promised', order.promised_date],
+    ['Order date', order.created],
+    ['Ops zone', order.zone],
+    ['Postal code', order.postal_code],
+    ['Driver', order.driver_code],
+  ];
   return (
-    <div className={`card ${styles.sideCard}`}>
+    <div className={`card ${styles.orderCard}`}>
       <h3 className={styles.h3}>
-        Order <CitationRefs ids={order.citations} />
+        Order <code className={styles.sysTag}>{order.system_version.toUpperCase()}</code> <CitationRefs ids={order.citations} />
       </h3>
-      <dl className={styles.facts}>
-        <div className={styles.factRow}>
-          <dt>System</dt>
-          <dd>
-            <code className={styles.sysTag}>{order.system_version.toUpperCase()}</code>
-          </dd>
-        </div>
-        <div className={styles.factRow}>
-          <dt>Order no.</dt>
-          <dd>{order.order_id}</dd>
-        </div>
-        <div className={styles.factRow}>
+      <dl className={styles.orderFacts}>
+        <div className={styles.orderFactWide}>
           <dt>Customer</dt>
-          <dd>
-              {show(order.customer)}
-              {order.customer && (
-                <small style={{ display: 'block', fontWeight: 400, opacity: 0.75 }}>
-                  From order records. Confirm the sender is this customer before sharing details.
-                </small>
-              )}
-            </dd>
+          <dd>{show(order.customer)}</dd>
         </div>
-        <div className={styles.factRow}>
-          <dt>Postal code</dt>
-          <dd>{show(order.postal_code)}</dd>
-        </div>
-        <div className={styles.factRow}>
-          <dt>Ops zone</dt>
-          <dd>{show(order.zone)}</dd>
-        </div>
-        <div className={styles.factRow}>
-          <dt>Driver</dt>
-          <dd>{show(order.driver_code)}</dd>
-        </div>
-        <div className={styles.factRow}>
-          <dt>Order date</dt>
-          <dd>{show(order.created)}</dd>
-        </div>
-        <div className={styles.factRow}>
-          <dt>Promised</dt>
-          <dd>{show(order.promised_date)}</dd>
-        </div>
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{show(v)}</dd>
+          </div>
+        ))}
       </dl>
+      {order.customer && (
+        <p className={styles.identityWarn} role="note">
+          <span aria-hidden="true">⚠</span> From order records. Confirm the sender is this customer before sharing details.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const WHO = { user: 'You', assistant: 'Triage assistant' };
+
+function FollowUpThread({ history, pending, hasDecision }) {
+  const listRef = useRef(null);
+
+  // Scroll only this list to its newest message. Setting scrollTop on the list (not
+  // scrollIntoView, which also scrolls the page) keeps the rest of the screen still.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+  }, [history.length, pending]);
+
+  return (
+    <div className={styles.threadWrap}>
+      <h3 className={styles.kicker}>Case follow-up</h3>
+      <ol ref={listRef} className={styles.thread} role="log" aria-live="polite" aria-label="Case follow-up thread">
+        {history.length === 0 && !pending && <li className={styles.msgSystem}>Ask about this case below. Answers stay in this thread.</li>}
+        {history.map((m, i) =>
+          m.role === 'system' ? (
+            <li key={`${i}-${m.at}`} className={styles.msgSystem}>
+              {m.text}
+            </li>
+          ) : (
+            <li key={`${i}-${m.at}`} className={`${styles.msg} ${m.role === 'user' ? styles.msgUser : styles.msgAssistant}`}>
+              <span className={styles.msgWho}>{WHO[m.role] ?? m.role}</span>
+              <span className={styles.msgText}>{m.text}</span>
+              {m.role === 'assistant' && isCannotAnswer(m.text) && <span className={styles.msgHelp}>{answerHelp(hasDecision)}</span>}
+            </li>
+          ),
+        )}
+        {pending && (
+          <>
+            <li className={`${styles.msg} ${styles.msgUser}`}>
+              <span className={styles.msgWho}>You</span>
+              <span className={styles.msgText}>{pending}</span>
+            </li>
+            <li className={`${styles.msg} ${styles.msgAssistant} ${styles.msgPending}`}>
+              <span className={styles.spinnerSm} aria-hidden="true" />
+              <span className={styles.msgText}>Checking the saved evidence…</span>
+            </li>
+          </>
+        )}
+      </ol>
     </div>
   );
 }
@@ -355,42 +595,62 @@ function ReplyBox({ question, hint, onReply, busy }) {
   );
 }
 
-// Shown under a follow-up answer the saved evidence cannot support, so the agent
-// knows which questions the case can answer instead of hitting a dead end.
-const CANNOT_ANSWER = 'cannot be answered from the saved verified evidence';
-const ANSWER_HELP =
-  'I can answer about: proof of delivery, GPS, rate card, delivery record, related emails, or why / what to do next.';
+const SUGGESTIONS = [
+  'Why this recommendation?',
+  'What should I do next?',
+  'Does this need approval?',
+  'Was the POD checked?',
+  'What time was the GPS ping?',
+  'What does the rate card say?',
+];
 
 function FollowUpBox({ onAsk, busy }) {
   const [text, setText] = useState('');
-  const suggestions = [
-    'Why this recommendation?',
-    'What should I do next?',
-    'Does this need approval?',
-    'Was the POD checked?',
-    'What time was the GPS ping?',
-    'What does the rate card say?',
-  ];
+  const inputRef = useRef(null);
+  const asked = useRef(false);
+
+  // The input is disabled while the answer loads; give focus back afterwards
+  // without moving the page.
+  useEffect(() => {
+    if (!busy && asked.current) {
+      asked.current = false;
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [busy]);
+
+  function ask(q) {
+    asked.current = true;
+    onAsk(q);
+  }
+
   function submit(e) {
     e.preventDefault();
     if (!text.trim()) return;
-    onAsk(text.trim());
+    ask(text.trim());
     setText('');
   }
+
   return (
-    <form className={`card ${styles.followCard}`} onSubmit={submit}>
-      <label htmlFor="follow-up" className={styles.kicker}>
-        Ask a follow-up (same session)
+    <form className={styles.followBox} onSubmit={submit}>
+      <label htmlFor="follow-up" className="visually-hidden">
+        Ask a follow-up about this case
       </label>
       <div className={styles.followRow}>
-        <input id="follow-up" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask about this case, e.g. Why this recommendation?" disabled={busy} />
+        <input
+          id="follow-up"
+          ref={inputRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Ask about this case, e.g. Why this recommendation?"
+          disabled={busy}
+        />
         <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
           Ask
         </button>
       </div>
       <div className={styles.chips}>
-        {suggestions.map((s) => (
-          <button key={s} type="button" className={styles.chip} disabled={busy} onClick={() => onAsk(s)}>
+        {SUGGESTIONS.map((s) => (
+          <button key={s} type="button" className={styles.chip} disabled={busy} onClick={() => ask(s)}>
             {s}
           </button>
         ))}

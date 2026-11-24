@@ -1,4 +1,5 @@
 import { PROFILE, featureSource } from '../config.js';
+import RecentCases from '../components/triage/RecentCases.jsx';
 import styles from './AppShell.module.css';
 
 const SOURCE_TEXT = { live: 'live API', demo: 'demo data (synthetic)', off: 'not connected' };
@@ -36,6 +37,7 @@ export default function AppShell({ current, children }) {
             ))}
           </ul>
         </nav>
+        {current === '/triage' && featureSource('triage') !== 'off' && <RecentCases />}
         <div className={styles.sideFoot}>
           <span className={`${styles.envBadge} ${PROFILE === 'demo' ? styles.envMock : styles.envLive}`}>
             {PROFILE === 'demo' ? 'DEMO profile' : 'LIVE profile'}
