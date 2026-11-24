@@ -52,6 +52,32 @@ class GatePredicateTests(unittest.TestCase):
             self.assertEqual(lookup_gate(text), 'uncertain', text)
             self.assertFalse(is_order_lookup_request(text), text)
 
+    def test_bare_where_is_question_refuses_without_a_model_call(self):
+        # [guard] fail safe (client ruling 24 Nov): "where is my parcel" is the
+        # enquiry form of the where_is_parcel category when nothing else is stated.
+        for text in ('Where is my parcel for order 21475?',
+                     'Date: 02 Mar 2026 11:22:33 +0800\nFrom: trymyluck@gandalf.com\n'
+                     'Where is my parcel for order 21475?',
+                     'where is my order 20095?'):
+            self.assertEqual(lookup_gate(text), 'refuse', text)
+            self.assertTrue(is_order_lookup_request(text), text)
+
+    def test_problem_content_beats_the_question_mark(self):
+        # [rule] a question that states a problem is a complaint: claims and
+        # problem vocabulary proceed before the bare-question check runs.
+        for text in ('Where is my parcel? It never arrived. Order V2-33131.',
+                     'My parcel 21475 still shows in transit after 3 weeks and I want a refund.',
+                     'Was my parcel thrown over the gate? Order 21523.'):
+            self.assertEqual(lookup_gate(text), 'proceed', text)
+
+    def test_real_complaint_email_opening_where_is_parcel_still_proceeds(self):
+        # The real 33131 email opens with the question but closes with a statement,
+        # so the bare-question pattern must not match it.
+        text = ('Where is my parcel?! I ordered 11 days ago and tracking still say IN_TRANSIT. '
+                'Order number 33131. This is ridiculous, my daughter birthday present inside. '
+                'Call me at 96158114.')
+        self.assertEqual(lookup_gate(text), 'proceed', text)
+
 
 class GateUnitTests(unittest.TestCase):
     """gate.enquiry_or_complaint with an injected transport: no test touches the network."""
@@ -164,6 +190,17 @@ class GateEndToEndTests(unittest.TestCase):
         self.assertIn('complaints only', result['abstention']['reason'])
         self.assertIn('order system', result['abstention']['reason'])
         # [cite] the refusal cites the pinned client rule (Q40).
+        self.assertEqual([c['source_id'] for c in result['citations']], ['client:Q40'])
+        self.assertEqual(result['candidates'], [])
+
+    def test_bare_where_is_question_refused_end_to_end(self):
+        # Q40a regression (TS-45): the enquiry form of where_is_parcel refuses
+        # without a model call and never reaches the provider or the candidates.
+        result = self.client.post(
+            '/api/complaints',
+            json={'email_text': 'Where is my parcel for order 21475?'}).json()
+        self.assertEqual(result['status'], 'refused')
+        self.assertEqual(result['guardrail']['code'], 'NON_COMPLAINT_LOOKUP')
         self.assertEqual([c['source_id'] for c in result['citations']], ['client:Q40'])
         self.assertEqual(result['candidates'], [])
 

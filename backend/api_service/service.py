@@ -317,21 +317,44 @@ LOOKUP_REQUEST_RE = re.compile(
     r"\b(?:address|driver|recipient|details|information|parcel details|order details|status)\b", re.I)
 
 
+BARE_QUESTION_RE = re.compile(r"\?\s*[!.\s]*$", re.I)  # text closes on a question: the enquiry form
+# [rule] client ruling 24 Nov (Q40a follow-up): only complaint emails triage. A bare
+# status/location question over an order reference is an enquiry; customer agents use
+# the order system for those. Problem content always beats punctuation: a question
+# that states a problem (never arrived, refund, damage ...) is a complaint and proceeds.
+PROBLEM_RE = re.compile(
+    r"\b(?:wrong (?:address|block)|missing|has(?:n't| not) arrived|never (?:came|arrived|come)"
+    r"|did(?:n't| not) receive|not received|delivery failed|failed delivery|not delivered"
+    r"|COD|late|thr(?:ew|own)|damag|broke|crush|torn|wet|soak|lost|refund|smash|dent)\b", re.I)
+
+
 def lookup_gate(text):
     """Q40a tri-state gate: 'refuse' | 'proceed' | 'uncertain'.
 
     'uncertain' marks lookups the keyword stage cannot decide (e.g. "has my order
     20095 arrived?"); the caller may then ask the optional LLM intent gate.
+    Decision order is by evidential weight: claims and problem vocabulary are a
+    complaint whatever the punctuation; a bare question over recognised complaint
+    vocabulary (e.g. "Where is my parcel for order 21475?") is an enquiry and is
+    refused here, without waiting for the model — fail safe against misuse.
     """
     if not order_references(text):
         return 'proceed'
-    category = classify('', text)
-    if category not in ('unclassified', 'compliment'):
-        return 'proceed'
     if safe_claims(text)[0]:
+        return 'proceed'
+    if PROBLEM_RE.search(text or ''):
         return 'proceed'
     if LOOKUP_REQUEST_RE.search(text or ''):
         return 'refuse'
+    category = classify('', text)
+    if category not in ('unclassified', 'compliment'):
+        if BARE_QUESTION_RE.search(text or ''):
+            # [guard] the classifier reads "where is my parcel" as the where_is_parcel
+            # complaint category, but a text that closes on the question with no problem
+            # stated is the enquiry form of that phrase (client Q40a): refuse without
+            # a model call so the fail-safe holds even with no key configured.
+            return 'refuse'
+        return 'proceed'
     return 'uncertain'
 
 

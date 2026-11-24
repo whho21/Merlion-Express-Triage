@@ -17,7 +17,9 @@ from backend.unstructured.masking import privacy_guard
 # 4 KB reply; anything larger is discarded rather than parsed.
 SYSTEM_PROMPT = ('You gate a complaint-triage assistant that only handles customer complaint emails '
                  'about deliveries. Decide whether the text reports a delivery problem or asks for '
-                 'order, driver or status information. Reply with exactly one word: COMPLAINT or ENQUIRY.')
+                 'order, driver or status information. Reply with exactly one word: COMPLAINT or ENQUIRY. '
+                 'A question that only asks where a parcel is, or about its status, with no problem '
+                 'stated, is an ENQUIRY.')
 MAX_PROMPT_CHARS = 4000
 MAX_BODY_BYTES = 4096
 CALL_TIMEOUT_S = 3.0
