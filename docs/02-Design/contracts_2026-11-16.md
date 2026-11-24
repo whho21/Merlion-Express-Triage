@@ -245,8 +245,8 @@ return the envelope below. `category` (added 17 Nov, optional) returns that comp
 `keyword (fallback: <CODE>)`, `category`, `order_filter`, `all_rules`). Vector side = embeddings of guarded text
 (`masking.privacy_guard`: contact details, street addresses and names removed; PR #13 review) in
 FAISS, chunks + citations in SQLite (`vector_index.py`, handoff `Ralph_2026-11-17-vector-index.md`). Embedding model
-today: `local-tfidf-chargram-v1` (numpy, offline; default); `text-embedding-3-small` via
-`A_EMBED_MODEL` remains optional (team key credit restored 22 Nov, comparison not yet run). If it is
+today: `text-embedding-3-small` (default since 24 Nov when the team key is set; team decision: search runs
+online); `local-tfidf-chargram-v1` (numpy, offline) when there is no key or `A_EMBED_MODEL=local-tfidf-chargram-v1`. If it is
 unavailable (`NO_FAISS`, `INDEX_MISSING`, `INDEX_STALE`, `INDEX_CORRUPT`, `EMBED_<HTTP code>`), hybrid falls back to keyword and says
 so; `mode="vector"` returns `failed` with that code. Hit shapes and citations below are the same in every mode.
 
