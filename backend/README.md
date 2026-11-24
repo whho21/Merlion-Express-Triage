@@ -2,7 +2,7 @@
 
 [Mac, Windows and WSL API setup](api_service/backend_API_setup.md) · [Existing ingestion tools](unstructured/README.md)
 
-The API implements complaint submission, follow-up/candidate selection, SQLite session recovery and `GET /api/health`, with interactive documentation at `/docs`. Complaint triage runs live on MySQL with cited evidence, deterministic assessments, guardrails and weekly reporting; see the [API catalog](../docs/02-Design/api-catalog_v1.2.md) for contracts. Missing order references can be clarified, compliments acknowledged and prohibited requests refused without that provider. Optional answer phrasing and the LLM enquiry gate activate with [`CAPSTONE_ANSWER_MODEL`](#env-keys-and-startup-consistency); semantic retrieval remains pending until the embedding decision is confirmed.
+The API implements complaint submission, follow-up/candidate selection, SQLite session recovery and `GET /api/health`, with interactive documentation at `/docs`. Complaint triage runs live on MySQL with cited evidence, deterministic assessments, guardrails and weekly reporting; see the [API catalog](../docs/02-Design/api-catalog_v1.3.md) for contracts. Missing order references can be clarified, compliments acknowledged and prohibited requests refused without that provider. Optional answer phrasing and the LLM enquiry gate activate with [`CAPSTONE_ANSWER_MODEL`](#env-keys-and-startup-consistency); semantic retrieval remains pending until the embedding decision is confirmed.
 
 See the [complaint/session implementation handoff](../docs/03-Handoffs/John_2026-11-17-complaint-session-api.md) for provider integration, contract decisions and verified checks. No synthetic provider is enabled by default.
 
@@ -58,8 +58,12 @@ CAPSTONE_ANSWER_MODEL=gpt-4o-mini
   deterministic phrase is used.
 - **Enquiry gate** (`backend/api_service/gate.py`, client Q40a): when set, pasted text the keyword
   guardrail cannot decide (e.g. "has my order 29816 arrived?") is classified as COMPLAINT or ENQUIRY
-  on `privacy_guard()`-masked text — the assistant refuses order/driver/status lookups only on an
+  on `privacy_guard()`-masked text — the assistant refuses order/driver/status lookups on an
   explicit ENQUIRY verdict. Unset, the keyword-only guardrail stays in force.
+- **Keyword gate decision order** (`service.lookup_gate`, client ruling 24 Nov): claims and problem
+  vocabulary triage whatever the punctuation; a bare status/location question over recognised
+  complaint vocabulary (e.g. "Where is my parcel for order 21475?") is an enquiry and refuses
+  deterministically — no model call needed — so the fail-safe holds even with no key configured.
 - Both paths fail open: a missing key, a timeout or a malformed reply never breaks triage or refuses
   a possible complaint. Every call is logged to `output/unstructured/telemetry.jsonl` and
   `spend_log.jsonl` under tool `answer` / `guardrail` (catalog v1.2 §6.1) and counts against the
