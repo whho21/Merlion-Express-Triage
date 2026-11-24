@@ -758,7 +758,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             limitations.append('Structured lookup requires a configured provider.')
         if not getattr(weekly_source, 'available', False):
             limitations.append('Weekly reporting requires the reviewed aggregate source.')
-        local_index_available = getattr(evidence_service, 'local_index_available', None)
+        index_available = getattr(evidence_service, 'index_available', None)
         return {
             'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded',
             'features': {
@@ -766,7 +766,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 'weekly': bool(getattr(weekly_source, 'available', False)),
                 'sessions': True,
                 # [honest] optional-feature flag; a configuration signal, not a live probe.
-                'semantic_retrieval': bool(local_index_available and local_index_available()),
+                'semantic_retrieval': bool(index_available and index_available()),
             },
             'limitations': limitations,
         }

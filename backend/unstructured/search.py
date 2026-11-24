@@ -90,6 +90,17 @@ def _snippet(body: str, around: int) -> tuple:
 MODES = ("hybrid", "vector", "keyword")
 RRF_K = 60  # reciprocal-rank fusion constant (standard value)
 
+# The query the live API sends to rank related emails for a complaint category. Only this allowlisted phrase leaves
+# the machine, never the complaint text. Checked 24 Nov on the first online build: the bare words "where is parcel"
+# rank all 16 item-missing emails above the 16 parcel-not-received ones; "where is my parcel" ranks those 16 first.
+# Every other category already ranks all its own emails first with its plain name.
+CATEGORY_QUERIES = {"where_is_parcel": "where is my parcel"}
+
+
+def category_query(category: str) -> str:
+    """Plain-English search phrase for an email category (see CATEGORY_QUERIES)."""
+    return CATEGORY_QUERIES.get(category, category.replace("_", " "))
+
 
 def _ranked(query: str, pool: List[Dict[str, Any]], text_of, key_of, kind: str, mode: str, out_dir: Path,
             embedder) -> Tuple[Optional[List[tuple]], str, Optional[Dict[str, Any]]]:

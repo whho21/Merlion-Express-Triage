@@ -109,7 +109,7 @@ The week is Monday–Sunday SGT by complaint Date Opened, per B's confirmed defi
 
 Fields: `request_id`, `status` (`ok`, `degraded`, `failed`), safe dependency states and per-feature availability for `triage`, `weekly`, `sessions` and semantic retrieval. A disabled optional semantic index is distinct from a failed dependency. Use `200` for healthy/degraded service with usable features and `503` when the application cannot serve its core features; never expose credentials, raw database exceptions or client records.
 
-Health currently exposes per-feature flags: sessions are available; triage and weekly reflect whether the structured provider and reporting source are configured, and semantic retrieval reflects the optional local index. This configuration signal is not a live dependency probe or proof of completed resolution assessment. Health checks must not pay for image extraction, embeddings or answer generation.
+Health currently exposes per-feature flags: sessions are available; triage and weekly reflect whether the structured provider and reporting source are configured, and semantic retrieval reflects whether the search index (online or local) loads. This configuration signal is not a live dependency probe or proof of completed resolution assessment. Health checks must not pay for image extraction, embeddings or answer generation.
 
 ## 3. Shared response contracts
 
@@ -253,7 +253,7 @@ All source joins and arithmetic are Python/SQL operations. Missing GPS distance 
 | `python -m backend.unstructured.extract_images --data <root> --out <dir> --sql <dump>` | ✅ Offline image extraction writes `pod_records.jsonl`, `rate_cards.jsonl`, `image_manifest.json` and cache, telemetry and spend records. `--dry-run` is free, and `--limit N` limits POD images while including the rate card unless `--only pod` is set. |
 | `python -m backend.unstructured.build_index` | ✅ The [offline FAISS builder](../Archive/Ralph_2026-11-17-vector-index.md) stores the local email and guide index with SQLite citation metadata. Live triage can use local ranking for verified emails. |
 | Batch publication | ⏳ A unified, restart-safe manifest for validated SQL, evidence, references and index versions remains pending. Staged SQL imports and source-specific manifests are documented. |
-| Class model provider | ✅ Offline vision and opt-in answer phrasing use the configured server-side provider. Live email ranking uses local embeddings when the offline index is available. |
+| Class model provider | ✅ Offline vision and opt-in answer phrasing use the configured server-side provider. Live email ranking uses the search index: online `text-embedding-3-small` by default (one 3-second query call per complaint type, only the category word is sent, logged as `embed_query`), local TF-IDF as the offline fallback. A failed call keeps the exact email order. |
 
 Image extraction caches by image hash + prompt version + model; unchanged inputs reuse results, and deliberate changed/failed-input reprocessing retains outcomes. Keep a record/manifest entry for every failed input. Vision extraction preserves printed values; code performs normalisation and comparison, without silently overwriting conflicts. No SQL evidence migration is required for the demo.
 

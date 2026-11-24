@@ -31,10 +31,11 @@ class EvidenceService:
         self.root = Path(source_root or ROOT).resolve()
         self.out_dir = Path(out_dir or self.root / 'output' / 'unstructured')
 
-    def local_index_available(self):
+    def index_available(self):
+        """True when the search index loads, built online (API model) or locally."""
         try:
-            index = vector_index.load(self.out_dir)
-            return vector_index.is_local(index.meta.get('embed_model', ''))
+            vector_index.load(self.out_dir)
+            return True
         except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
             return False
 
@@ -243,20 +244,20 @@ class EvidenceService:
                               'record_key': identity, 'label': 'Related email'})
         if not citations:
             return self._card('emails', 'not_found', 'No explicitly system-qualified related email was verified.'), []
-        # Rank only already-verified citations, using an allowlisted category and
-        # the offline index. An absent/stale index leaves the exact order intact.
-        # [rule] semantic re-ranking applies only to verified citations when the local index exists.
+        # Rank only already-verified citations, using an allowlisted category (never
+        # the email text) and the index, online or local. An absent/stale index or
+        # a failed online call leaves the exact order intact.
+        # [rule] semantic re-ranking applies only to verified citations when an index exists.
         if category in CATEGORIES:
             try:
                 index = vector_index.load(self.out_dir)
-                if vector_index.is_local(index.meta.get('embed_model')):
-                    ranked = search.search_emails(query=category.replace('_', ' '),
-                        order_number=str(identity['order_id']), top_k=5, mode='vector',
-                        out_dir=self.out_dir, embedder=vector_index.query_embedder(index, self.out_dir))
-                    positions = {hit['citation']['source_id']: i for i, hit in enumerate(ranked.get('data') or [])}
-                    citations.sort(key=lambda item: positions.get(item['source_id'], len(positions)))
-                    for offset, citation in enumerate(citations):
-                        citation['n'] = number + offset
+                ranked = search.search_emails(query=search.category_query(category),
+                    order_number=str(identity['order_id']), top_k=5, mode='vector',
+                    out_dir=self.out_dir, embedder=vector_index.query_embedder(index, self.out_dir))
+                positions = {hit['citation']['source_id']: i for i, hit in enumerate(ranked.get('data') or [])}
+                citations.sort(key=lambda item: positions.get(item['source_id'], len(positions)))
+                for offset, citation in enumerate(citations):
+                    citation['n'] = number + offset
             except (OSError, ValueError, TypeError, KeyError, vector_index.VectorUnavailable):
                 pass
         return self._card('emails', 'found', 'Related emails were verified for this order; their text is withheld.',

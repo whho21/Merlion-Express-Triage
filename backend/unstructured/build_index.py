@@ -3,7 +3,8 @@
     python -m backend.unstructured.build_index
 
 Embeds only new or changed chunks (cache in SQLite), so a rebuild is usually free. Uses the TEAM key and
-A_EMBED_MODEL (default text-embedding-3-small). Masked text only is sent. Appends the run to spend_log.jsonl.
+A_EMBED_MODEL (default text-embedding-3-small; with no key, the free local model). Masked text only is sent.
+Appends the run to spend_log.jsonl.
 Exit code: 0 ok · 2 setup problem (no faiss, no key, no ingest output, endpoint error).
 """
 from __future__ import annotations
