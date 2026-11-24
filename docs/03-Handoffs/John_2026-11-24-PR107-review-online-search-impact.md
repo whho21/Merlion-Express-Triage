@@ -45,7 +45,7 @@ The PR is sound at the unit level. The findings below are about **where the new 
 
 9. **Spend accounting is correct but incomplete.** `embed_query` and failed queries are logged; a build is logged once by `build_index`; `run_log` now adds index cost and knows `guardrail`. The PR body’s note that `answer` rows log `paid_calls: 0` is accurate — the small fix for it (`e82287f`, “Count successful answer calls as paid runs”) **is not in `main`**; it was a local-only commit lost when the branch was fast-forwarded. The Model-spend “calls” figure will stay low until it is re-landed.
 
-10. **Documentation governance drift.** The PR edits `docs/02-Design/api-catalog_v1.3.md` in place instead of bumping the version and archiving per the catalog convention, and `.env.example` quotes “~US$0.0005 per full index build” while the ledger row records US$0.0001 for 101 of 102 chunks (the difference is the embedding cache). Minor, but the numbers should agree.
+10. **Documentation governance drift.** The PR edits `docs/02-Design/api-catalog_v1.4.md` in place instead of bumping the version and archiving per the catalog convention, and `.env.example` quotes “~US$0.0005 per full index build” while the ledger row records US$0.0001 for 101 of 102 chunks (the difference is the embedding cache). Minor, but the numbers should agree.
 
 ## Impact analysis
 
