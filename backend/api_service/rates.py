@@ -108,6 +108,11 @@ def gather_rate(provider, evidence_service, identity):
                                     'ref': HOLIDAY_SOURCE, 'locator': str(day.year), 'record_key': None})
         if holiday:
             facts.append(('Public holiday check', 'No standard delivery under the rate card'))
+            # [rule] guide 'Public holiday non-delivery' defers to this rate-card
+            # footnote: no standard delivery on a PH, so the standard late-refund
+            # must not be computed. Internal signal only; app.py pops it before
+            # persistence and the public-holiday reject consumes it.
+            result['_ph_delivery'] = {'date': day.isoformat()}
             return result
 
         in_cbd = inputs.get('in_cbd')
