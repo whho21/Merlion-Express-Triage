@@ -69,6 +69,16 @@ class CategoryAndFieldTests(unittest.TestCase):
         self.assertEqual(parse("Parcel thrown over gate", "Driver THREW it over the gate. Order 20006.")["category"],
                          "thrown_over_gate")
 
+    # [rule] the guide's row is 'Damaged / thrown parcel': plain damage words must
+    # reach it, not only the literal gate phrasing (spreadsheet TS-43 — "box
+    # crushed and the contents broken" used to classify as unclassified).
+    def test_damaged_parcels_classify(self):
+        for text in ("The box arrived crushed and the contents broken. Order 20906.",
+                     "My order was delivered damaged.",
+                     "The parcel arrived with the label torn.",
+                     "Driver threw it over the gate. Order 20006."):
+            self.assertEqual(classify("", text), "thrown_over_gate", text)
+
     # [rule] guide row 'parcel not received': the case log's non-delivery
     # phrasings must not fall through to 'unclassified' (issue #61).
     def test_case_log_non_delivery_phrasings_classify(self):
