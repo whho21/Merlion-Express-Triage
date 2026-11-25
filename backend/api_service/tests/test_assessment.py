@@ -146,6 +146,49 @@ def test_trace_requires_verified_status_and_real_pod_absence(tmp_path):
         assert failed['referral'] is None
 
 
+def test_trace_pod_on_file_rejects_and_offers_pod_copy(tmp_path):
+    # [rule] Resolution Guide 'Parcel not received': the POD records this order as
+    # delivered with a signature → reject + offer the POD copy (spreadsheet TS-52).
+    class TraceProvider(Provider):
+        def resolve(self, text):
+            data = super().resolve(text)
+            for candidate in data['candidates']:
+                candidate.update(status='DELIVERED', promised_date='2026-02-02')
+            return data
+    class TraceEvidence(Evidence):
+        pod_checks = {'order': True, 'signature': True, 'delivered_at': True, 'driver': True}
+        def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
+            bundle = super().gather(identity, category, start_n)
+            pod_n = start_n + 10
+            bundle['evidence'][0]['_late_apology'] = False
+            bundle['evidence'].append({'key': 'pod', 'title': 'POD', 'status': 'found',
+                                       'summary': 'Cached POD observations are available.', 'facts': [],
+                                       'citations': [pod_n], '_pod_checks': dict(self.pod_checks)})
+            bundle['citations'].append({'n': pod_n, 'source_id': 'pod:v1:12345', 'type': 'image',
+                                        'ref': 'data/images/proof_of_delivery/POD_v1_12345.jpg',
+                                        'locator': 'field:delivered_at', 'record_key': None})
+            return bundle
+    with TestClient(create_app(TraceProvider(), str(tmp_path / 'trace.db'), evidence_service=TraceEvidence())) as client:
+        result = client.post('/api/complaints', json={'email_text': 'I never received order V1-12345'}).json()
+        recommendation = result['recommendation']
+        assert recommendation['action'] == 'Reject' and recommendation['amount_sgd'] is None
+        assert recommendation['approval_required'] is False and recommendation['approver'] is None
+        # [cite] the offered POD copy is cited: the image ref sits in the citations.
+        assert 'data/images/proof_of_delivery/POD_v1_12345.jpg' in json.dumps(result['citations'])
+        # [guard] no signature identity claim: the card never exposes who signed (Q40b).
+        assert 'signed by' not in recommendation['rationale'].lower()
+        # [honest] a resolution was found; the pending-resolution abstention is cleared.
+        assert result['abstention'] is None
+    # [guard] a POD without a signature does not fire the reject branch either.
+    class NoSignatureEvidence(TraceEvidence):
+        pod_checks = {'order': True, 'signature': False}
+    with TestClient(create_app(TraceProvider(), str(tmp_path / 'trace2.db'), evidence_service=NoSignatureEvidence())) as client:
+        result = client.post('/api/complaints', json={'email_text': 'I never received order V1-12345'}).json()
+        assert result['recommendation'] is None
+        assert result['referral'] is None
+        assert result['abstention']['reason'] == 'The available records do not establish a supported resolution.'
+
+
 def test_late_refund_needs_verified_rate_and_approval(tmp_path, monkeypatch):
     from decimal import Decimal
     import backend.api_service.app as app_module
