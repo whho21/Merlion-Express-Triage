@@ -33,11 +33,12 @@ CATEGORY_RULES = [
     ("where_is_parcel", re.compile(r"\bwhere is my (?:parcel|order)\b|\bIN_TRANSIT\b", re.I)),
     # [rule] guide row 'parcel not received': the case log also phrases
     # non-delivery as 'has not arrived', 'never came', 'did not receive' and
-    # 'delivery failed' (issue #61: orders 30561, 24952, 25939). Kept before
-    # cod_wrong/late so an explicit non-delivery claim is not outranked; the
-    # COD/late rules still win when they alone match.
+    # 'delivery failed' (issue #61: orders 30561, 24952, 25939), and customers
+    # write 'never received' (issue #112, scenario TS-19, order V1-20401). Kept
+    # before cod_wrong/late so an explicit non-delivery claim is not outranked;
+    # the COD/late rules still win when they alone match.
     ("where_is_parcel", re.compile(
-        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come)|did(?:n't| not) receive"
+        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come|received)|did(?:n't| not) receive"
         r"|not received|delivery failed|failed delivery|not delivered)\b", re.I)),
     ("cod_wrong", re.compile(r"\bCOD\b", re.I)),
     ("late", re.compile(r"\blate\b", re.I)),
