@@ -212,6 +212,33 @@ def test_lost_order_is_referred_never_priced(tmp_path):
         assert selected['abstention'] is None
 
 
+def test_why_follow_up_explains_abstention_from_records(tmp_path):
+    # [honest] a 'why' question with no recommendation must explain the abstention
+    # from the cited records (delivery vs promise), not a generic 'cannot answer'.
+    class EarlyProvider(Provider):
+        def resolve(self, text):
+            data = super().resolve(text)
+            for c in data['candidates']:
+                c['promised_date'] = '2026-02-03'
+            return data
+        def delivery_history(self, version, number):
+            return {'status': 'found', 'delivery': {'delivered_time': '2026-02-02T12:00:00',
+                    'outcome': 'DELIVERED', 'was_late': False}, 'citations': [
+                    {'source_id': 'sql:deliveries', 'type': 'sql', 'ref': 'merlion_express.deliveries',
+                     'locator': 'system_version/order_id/latest',
+                     'record_key': {'system_version': version, 'order_id': number}}]}
+    with TestClient(create_app(EarlyProvider(), str(tmp_path / 's.db'), evidence_service=Evidence())) as client:
+        result = client.post('/api/complaints', json={'email_text': 'late order V1-12345'}).json()
+        sid = result['session_id']
+        client.post('/api/sessions/' + sid + '/messages',
+                    json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}})
+        why = client.post('/api/sessions/' + sid + '/messages', json={'message': 'Why this recommendation?'}).json()
+        assert why['recommendation'] is None and why['referral'] is None
+        answer = why['follow_up_answer']
+        assert 'No recommendation' in answer
+        assert '2026-02-02' in answer and '2026-02-03' in answer and 'not late' in answer
+
+
 def test_late_refund_needs_verified_rate_and_approval(tmp_path, monkeypatch):
     from decimal import Decimal
     import backend.api_service.app as app_module
