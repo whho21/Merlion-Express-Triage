@@ -172,6 +172,8 @@ class GuideOutcomeTests(unittest.TestCase):
         self.assertEqual(rec['action'], 'Reject')
         self.assertIn('box sealed', rec['summary'])
         self.assertIn('merchant', rec['summary'])
+        # [cite] client Q43 confirms the sealed-reject split.
+        self.assertIn('client:Q43', [c['source_id'] for c in result['citations']])
         self.assertIsNone(result['abstention'])
 
     def test_item_missing_opened_recommends_capped_voucher(self):
@@ -182,6 +184,8 @@ class GuideOutcomeTests(unittest.TestCase):
         self.assertIsNone(rec['amount_sgd'])
         self.assertIn('up to S$20', rec['summary'])
         self.assertIn('does not set the voucher amount', rec['summary'])
+        # [cite] the client's Q43 addition: opened slip → investigate, voucher ≤ $20.
+        self.assertIn('client:Q43', [c['source_id'] for c in result['citations']])
 
     def test_item_missing_without_slip_is_referred(self):
         result = self.run_flow('missing_sealed', 29816)
@@ -197,6 +201,8 @@ class GuideOutcomeTests(unittest.TestCase):
         rec = result['recommendation']
         self.assertEqual(rec['action'], 'Compensate')
         self.assertIn('up to S$30', rec['summary'])
+        # [cite] client Q43 confirms the no-slip-photo split.
+        self.assertIn('client:Q43', [c['source_id'] for c in result['citations']])
         self.assertIsNone(result['abstention'])
 
     def test_damaged_without_slip_is_referred(self):
