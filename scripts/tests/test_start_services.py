@@ -35,6 +35,7 @@ class LauncherTests(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(services.main(['--skip-mysql', '--no-frontend']), 1)
                 self.assertIn("-m pip install -r backend/api_service/requirements.txt", output.getvalue())
+                self.assertIn("[❗️❗️] From the project root", output.getvalue())
                 launch.assert_not_called()
                 compose.assert_not_called()
                 self.assertFalse((Path(folder) / 'output').exists())
@@ -65,7 +66,7 @@ class LauncherTests(unittest.TestCase):
              patch.object(services, 'compose') as compose, \
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(services.main(['--no-frontend']), 1)
-            self.assertIn('[ ] Docker Desktop/daemon running', output.getvalue())
+            self.assertIn('[❌ ] Docker Desktop/daemon running', output.getvalue())
             self.assertIn('Start Docker Desktop and wait for the engine', output.getvalue())
             launch.assert_not_called()
             compose.assert_not_called()
@@ -77,7 +78,7 @@ class LauncherTests(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(services.main(['--skip-mysql', '--no-frontend']), 1)
             text = output.getvalue()
-            self.assertIn('[ ] Installed Python dependency versions are consistent', text)
+            self.assertIn('[❌ ] Installed Python dependency versions are consistent', text)
             self.assertIn('install/repair API packages', text)
             self.assertNotIn('PRIVATE DETAIL', text)
             launch.assert_not_called()
@@ -90,13 +91,33 @@ class LauncherTests(unittest.TestCase):
              patch.object(services, 'command', return_value=Mock(returncode=0)) as command, \
              patch.object(services, 'compose') as compose, \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertTrue(services.preflight(args))
+            self.assertTrue(services.preflight(args), output.getvalue())
             self.assertEqual(args._mysql_backend, 'local')
             services.start_database(args)
-            self.assertIn('Docker not required', output.getvalue())
+            self.assertIn('[ ℹ️  ] Existing MySQL responding on 127.0.0.1:3306; Docker not required', output.getvalue())
+            self.assertIn('[ ℹ️  ] Reusing the existing server without restarting it.', output.getvalue())
             which.assert_not_called()
             compose.assert_not_called()
             self.assertTrue(all(call.args[0][0] != 'docker' for call in command.call_args_list))
+
+    def test_local_mysql_left_running_is_informational(self):
+        def preflight(args):
+            args._mysql_backend = 'local'
+            return True
+
+        api = Mock()
+        api.poll.return_value = None
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(services, 'ROOT', Path(folder)), \
+             patch.object(services, 'preflight', side_effect=preflight), \
+             patch.object(services, 'start_database'), \
+             patch.object(services, 'launch', return_value=api), \
+             patch.object(services, 'wait_http', return_value={'service': 'merlion-express-api'}), \
+             patch.object(services.time, 'sleep', side_effect=KeyboardInterrupt), \
+             patch.object(services, 'stop_process'), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(services.main(['--no-frontend', '--skip-data-check']), 0)
+            self.assertIn('[ ℹ️  ] Existing MySQL is left running;', output.getvalue())
 
     def test_auto_mode_checks_docker_when_no_local_mysql_is_running(self):
         args = services.arguments(['--no-frontend'])
