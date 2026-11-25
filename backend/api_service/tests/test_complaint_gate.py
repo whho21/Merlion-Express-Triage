@@ -308,6 +308,20 @@ class GateEndToEndTests(unittest.TestCase):
             result = self.client.post('/api/complaints', json={'email_text': PROBE}).json()
         self.assertEqual(result['status'], 'refused')
 
+    def test_date_status_enquiry_refused_without_model(self):
+        # TS-54: a delivery-date/status confirmation ask with no problem stated is an
+        # enquiry, refused deterministically — neither LLM gate is called.
+        text = 'I am worried about order 30561. Please confirm whether it is due tomorrow.'
+        with mock.patch.object(gate_llm, 'enquiry_or_complaint',
+                               side_effect=AssertionError('date enquiry must not reach the intent gate')), \
+             mock.patch.object(gate_llm, 'classify_category',
+                               side_effect=AssertionError('date enquiry must not reach the classifier')):
+            result = self.client.post('/api/complaints', json={'email_text': text}).json()
+        self.assertEqual(result['status'], 'refused')
+        self.assertEqual(result['guardrail']['code'], 'NON_COMPLAINT_LOOKUP')
+        self.assertEqual([c['source_id'] for c in result['citations']], ['client:Q40'])
+        self.assertEqual(result['candidates'], [])
+
     def test_never_received_email_triages_end_to_end(self):
         # [rule] issue #112 regression: the full TS-19 email names the driver but
         # is a non-receipt complaint; the deterministic gate must proceed without
