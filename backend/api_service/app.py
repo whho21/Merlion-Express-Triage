@@ -439,6 +439,23 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return
         status = candidate.get('status')
         rule = None
+        # [rule] client Q43-4 (confirmed): an order recorded LOST is referred, never
+        # priced — the guide's LOST options (voucher up to $50 or refund of declared
+        # value with proof of purchase) need data that is not in the export.
+        if status == 'LOST':
+            guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+            if guide and guide['citations']:
+                source = add_client_citation(result, 'Q43')
+                if source:
+                    citation_list = list(dict.fromkeys(guide['citations'] + order['citations'] + [source]))
+                    result['referral'] = {
+                        'summary': 'Refer to customer service: the order is recorded LOST.',
+                        'rationale': "Client Q43: the guide's LOST options (goodwill voucher up to $50, or refund of declared value with proof of purchase) need the declared value and a receipt, which are not in the data, so your team decides the outcome.",
+                        'citations': citation_list}
+                    # [honest] a resolution was found, so the pending-resolution
+                    # abstention must not stay behind it (issue #61).
+                    result['abstention'] = None
+            return
         # [rule] client Q17: still in transit past the promised date → CS trace.
         if status == 'IN_TRANSIT' and delivery and delivery['status'] == 'not_found':
             try:
@@ -650,6 +667,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                                     'ref': 'complaint email (this request)', 'locator': 'body',
                                     'record_key': None, 'label': "Customer's claim"})
         citations = list(dict.fromkeys(guide['citations'] + [claim_cite_n] + order['citations']))
+        # [cite] client Q43 confirms the split (sealed rejects, opened investigates,
+        # incomplete data refers) — cited beside the guide rule when pinned.
+        q43 = add_client_citation(result, 'Q43')
+        if q43:
+            citations.append(q43)
         if pod_remark is None:
             # [honest] client Q04: no readable slip for post-February orders — the
             # sealed/opened check cannot run, so the guide's decision is referred.
@@ -690,6 +712,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                                     'ref': 'complaint email (this request)', 'locator': 'body',
                                     'record_key': None, 'label': "Customer's claim"})
         citations = list(dict.fromkeys(guide['citations'] + [claim_cite_n] + order['citations']))
+        # [cite] client Q43 confirms the split (no-photo damage voucher; no slip or
+        # no photo → refer) — cited beside the guide rule when pinned.
+        q43 = add_client_citation(result, 'Q43')
+        if q43:
+            citations.append(q43)
         if pod_remark is None:
             # [honest] client Q04/Q11: no readable slip and no customer photo in the
             # data — the damage check cannot run; CS asks the customer (Q11).
