@@ -316,7 +316,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             except (DependencyError, KeyError, TypeError, ValueError):
                 state['result']['limitations'].append('Rate inputs could not be verified.')
         assess_late(state, late_apology, rate_fee, rate_refs)
-        assess_trace(state)
+        assess_trace(state, pod_checks)
         assess_wrong_address(state, pod_checks)
         assess_cod(state, rate, pod_cod)
         assess_failed_delivery(state)
@@ -381,7 +381,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             'citations': list(dict.fromkeys(guide['citations'] + delivery['citations'] + order['citations']))}
         result['abstention'] = None
 
-    def assess_trace(state):
+    def assess_trace(state, pod_checks):
         result = state['result']
         order = result.get('order')
         if not order or result.get('recommendation') or result.get('conflicts'):
@@ -403,6 +403,23 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         # [rule] client Q18/Q29: delivered but never arrived with no POD → trace straight away.
         elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] == 'not_found':
             rule = 'Q29'
+        # [rule] Resolution Guide 'Parcel not received': the POD records this order as
+        # delivered with a signature → reject the claim and offer the POD copy.
+        # [guard] deciding signals are internal booleans only; the POD card never
+        # exposes the signature or recipient name, and the rationale must not claim it.
+        elif status == 'DELIVERED' and state.get('nonreceipt_claim') and pod and pod['status'] in ('found', 'partial'):
+            checks = pod_checks or {}
+            guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+            if checks.get('order') is True and checks.get('signature') is True and guide and guide['citations']:
+                result['recommendation'] = {
+                    'action': 'Reject', 'amount_sgd': None,
+                    'summary': 'Reject the not-received claim: the POD on file records this order as delivered with a signature. Offer the customer a copy of the POD.',
+                    'rationale': "The POD image matches the order record and shows delivery with a signature, so the Resolution Guide's parcel-not-received rule is reject, at agent level.",
+                    'approval_required': False, 'approver': None,
+                    'citations': list(dict.fromkeys(guide['citations'] + pod['citations'] + order['citations']))}
+                # [honest] a resolution was found, so the pending-resolution
+                # abstention must not stay behind it (issue #61).
+                result['abstention'] = None
         if rule:
             source = add_client_citation(result, rule)
             if source:
