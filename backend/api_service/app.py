@@ -24,6 +24,7 @@ from .rates import CENT
 from .answer import PHRASES, select_answer, describe_gps
 from .client_rules import citation as client_citation
 from . import gps
+from . import gate as gate_llm
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
 from .service import BoundedCalls, DependencyError, InvalidComplaintDate, UnavailableProvider, initial, new_id, order_references, refusal, request_trace, session_trace, validate_source, verified_order_fields
 from .store import SessionStore
@@ -895,6 +896,25 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                       body.email_text, re.I)
             or NON_RECEIPT_RE.search(body.email_text))
         state['category'] = classify('', body.email_text)
+        if state['category'] == 'unclassified':
+            # [rule] ambiguous text only: the keyword rules stay authoritative for
+            # clear complaints, and refusals / information requests never reach this
+            # point. The model may pick one allowlisted category; fail open keeps
+            # 'unclassified' so an unavailable model never invents a category.
+            class CategoryCall:
+                def resolve(self, _):
+                    return gate_llm.classify_category(body.email_text,
+                                                      out_dir=getattr(evidence_service, 'out_dir', None))
+            try:
+                # [trace] the bounded pool logs this call (tool=classification) with status and latency.
+                llm_category = calls.resolve(CategoryCall(), '', timeout, tool='classification')
+            except DependencyError:
+                llm_category = None  # [honest] fail open: an unavailable classifier keeps 'unclassified'
+            if llm_category:
+                state['category'] = llm_category
+                # [honest] a model-inferred category is disclosed, not silently trusted.
+                state['result']['limitations'].append(
+                    'Category was inferred by the answer model because the keyword rules did not match; verify it against the complaint.')
         state['result']['complaint']['category'] = state['category']
         account = account_in(body.email_text)
         if account:
