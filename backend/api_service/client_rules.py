@@ -22,6 +22,12 @@ ANSWERS = {
     'Q16': "Approvals and business customers. Yes, flag any refund over $50 that I haven't approved. We don't mark business customers in the log, so you'll only know it's one when the customer quotes their business account number. Count \"three complaints in a month\" by calendar month.",
     'Q17': 'Parcel still in transit after the promised date. Send it to my team to trace.',
     'Q29': '"Delivered" but the customer says it never came, and no proof of delivery. Send it to my team to trace straight away.',
+    # [rule] client Q43 (22 Nov): the assumed split is confirmed — clean/sealed slip
+    # rejects, incomplete data refers — with one addition: an opened slip means
+    # investigate, goodwill voucher up to $20. Verbatim, matching client_rules.xlsx
+    # row 44 (the citation check compares the whole cell, including the question echo).
+    'Q43': ('Q43 (assumed rules — please confirm or correct) — When an item is reported missing with a clean POD slip, we reject the claim and point the customer to the merchant, per the guide. When our data is incomplete (no slip, no photo, or no item value for lost parcels), we\'ll refer the case to your team instead of proposing an amount ourselves — is that the right split?\n'
+            'Client Answer: Q43. Yes. One addition: if the slip says the box was opened, don\u2019t reject. Investigate, and a goodwill voucher of up to $20 is allowed.'),
     # [rule] client Q40 (21 Nov): the assistant serves complaints only; order-detail
     # requests are refused and pointed at the order system. Verbatim answer, which
     # must match client_rules.xlsx exactly (the citation check compares them).
