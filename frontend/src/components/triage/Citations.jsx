@@ -34,13 +34,18 @@ export function CitationRefs({ ids }) {
   // instead and keep the route and the current result.
   function goToSource(event, n) {
     event.preventDefault();
-    const target = document.getElementById(`cite-${n}`);
-    if (!target) return;
-    // The source list sits in a fold in the case panel: open it first.
-    const fold = target.closest('details');
-    if (fold) fold.open = true;
-    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    target.focus({ preventScroll: true });
+    if (!document.getElementById(`cite-${n}`)) return;
+    // The source list sits in the Sources tab of the case panel: show it, then
+    // scroll to the source once the tab is visible.
+    window.dispatchEvent(new Event('merlion:show-sources'));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const target = document.getElementById(`cite-${n}`);
+        if (!target) return;
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        target.focus({ preventScroll: true });
+      }),
+    );
   }
 
   return (

@@ -5,6 +5,20 @@
   max-width: 1320px;
 }
 
+/* Triage workspace uses the whole browser width (John, 25 Nov). */
+.pageWide {
+  max-width: none;
+}
+
+/* With a case open on a wide screen, the page is exactly one window tall: the
+   workspace below the case bar takes the rest, so the page itself never scrolls. */
+@media (min-width: 1180px) {
+  .pageFit {
+    height: calc(100vh - 2 * var(--space-6));
+    min-height: 600px;
+  }
+}
+
 .pageHeader {
   display: flex;
   justify-content: space-between;

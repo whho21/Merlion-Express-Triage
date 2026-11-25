@@ -281,7 +281,8 @@
     order: -2;
   }
 
-  .threadCard {
+  .threadCard,
+  .sidePanel {
     order: -1;
   }
 }
@@ -291,9 +292,9 @@
    with the 240px navigation, 1024px leaves the left column too narrow to read. */
 @media (min-width: 1180px) {
   .resultGrid {
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
-    height: calc(100vh - 200px);
-    min-height: 520px;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 460px);
+    flex: 1;
+    min-height: 0;
     overflow: hidden;
     align-items: stretch;
   }
@@ -304,9 +305,30 @@
     padding-bottom: var(--space-4);
   }
 
+  /* The workspace fills the rest of the window (Pages .pageFit). */
+  .result {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The side column never scrolls: the order card, then one tabbed panel that
+     takes the remaining height (John, 25 Nov). */
   .sideCol {
     height: 100%;
+    min-height: 0;
     overflow: hidden;
+  }
+
+  .sidePanel {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* One scrollbar only: the open Sources / claims lists grow in place and the
+     side column scrolls, instead of a scroll box inside a scroll box. */
+  .foldBody {
+    max-height: none;
+    overflow: visible;
   }
 }
 
@@ -507,6 +529,11 @@
 
 .evCard {
   padding: var(--space-4);
+}
+
+/* An evidence card with a chart (GPS) takes the full row so the chart is readable. */
+.evWide {
+  grid-column: 1 / -1;
 }
 
 .evHead {
@@ -982,7 +1009,7 @@
 
 .foldBody {
   padding: 0 var(--space-4) var(--space-3);
-  max-height: 32vh;
+  max-height: 40vh;
   overflow-y: auto;
 }
 
@@ -1017,8 +1044,8 @@
 
 @media (min-width: 1180px) {
   .threadCard {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: 340px;
   }
 
   .threadWrap {
@@ -1116,4 +1143,158 @@
   flex: none;
   border-top: 1px solid var(--border);
   padding-top: var(--space-2);
+}
+
+/* ---- 25 Nov: one-screen workspace ---------------------------------------- */
+
+/* Tabbed side panel: Follow-up, Sources, Claims */
+.sidePanel {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.sidePanel .tabs {
+  margin-bottom: var(--space-2);
+  flex: none;
+}
+
+.sideBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-height: 0;
+}
+
+.sideBody[hidden],
+.sideScroll[hidden] {
+  display: none;
+}
+
+.sideScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+@media (max-width: 1179px) {
+  .sideScroll {
+    max-height: 50vh;
+  }
+}
+
+/* Evidence: one line each, details on demand */
+.evList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1, #fff);
+}
+
+.evRow {
+  position: relative;
+  border-top: 1px solid var(--border);
+}
+
+.evRow:first-child {
+  border-top: 0;
+}
+
+.evRowHead {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px minmax(120px, 170px) 90px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 128px 8px var(--space-3);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.evRowHead:disabled {
+  cursor: default;
+}
+
+.evRowHead:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.evRowTitle {
+  font-weight: 650;
+  font-size: var(--text-sm);
+}
+
+.evRowStatus {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.evRowSummary {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.evRowSummaryOpen {
+  white-space: normal;
+}
+
+.evRowMore {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--brand-500);
+}
+
+.evRowRefs {
+  position: absolute;
+  right: var(--space-3);
+  top: 10px;
+  width: 108px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.evRowBody {
+  padding: 0 var(--space-4) var(--space-3) calc(22px + var(--space-3) + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (max-width: 700px) {
+  .evRowHead {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+
+  .evRowSummary {
+    grid-column: 2 / -1;
+    white-space: normal;
+  }
+
+  .evRowMore {
+    display: none;
+  }
+}
+
+/* Limitations: one line until opened */
+.limitSummary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--text-primary);
 }

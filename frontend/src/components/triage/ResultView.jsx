@@ -18,10 +18,11 @@ const answerHelp = (hasDecision) =>
   `I can answer about: proof of delivery, GPS, rate card, delivery record, related emails${hasDecision ? ', or why / what to do next' : ''}.`;
 
 /**
- * One case workspace. Left: the decision (pinned on wide screens), then the evidence.
- * Right: the order, sources, and one follow-up thread with its input pinned at the
- * bottom. The component stays mounted while a follow-up runs (TriagePage), so the
- * agent keeps their place; only the thread shows the wait.
+ * One case workspace that fits the window. Left: the decision, then the evidence as
+ * one line each (most relevant first; details on demand). Right: the order, then one
+ * panel with tabs for Follow-up, Sources and Claims, so nothing stacks or scrolls the
+ * page. The component stays mounted while a follow-up runs (TriagePage), so the agent
+ * keeps their place; only the thread shows the wait.
  */
 export default function ResultView({ result, history = [], pending = null, onChooseCandidate, onFollowUp, busy, emailDate, onChangeOrder }) {
   const decision = result.recommendation ?? result.referral ?? null;
@@ -77,64 +78,32 @@ export default function ResultView({ result, history = [], pending = null, onCho
 
           {result.conflicts?.length > 0 && <Conflicts conflicts={result.conflicts} />}
 
-          {result.evidence?.length > 0 && (
-            <section aria-label="Evidence">
-              <h3 className={styles.h3}>Evidence</h3>
-              <div className={styles.evidenceGrid}>
-                {result.evidence.map((ev) => (
-                  <EvidenceCard key={ev.key} ev={ev} />
-                ))}
-              </div>
-            </section>
-          )}
+          {result.evidence?.length > 0 && <EvidenceList evidence={result.evidence} decision={decision} />}
 
           {result.limitations?.length > 0 && (
-            <div className={styles.limitations}>
-              <strong>Limitations</strong>
+            <details className={styles.limitations}>
+              <summary className={styles.limitSummary}>Limitations ({result.limitations.length})</summary>
               <ul>
                 {result.limitations.map((l) => (
                   <li key={l}>{l}</li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
         </div>
 
         <aside className={styles.sideCol} aria-label="Case details and follow-up">
           {result.order && <OrderCard order={result.order} />}
-
-          <div className={styles.sideFolds}>
-            {result.complaint?.claims?.length > 0 && (
-              <details className={`card ${styles.fold}`}>
-                <summary className={styles.foldSummary}>
-                  What the customer claims ({result.complaint.claims.length})
-                </summary>
-                <div className={styles.foldBody}>
-                  <ul className={styles.claims}>
-                    {result.complaint.claims.map((c) => (
-                      <li key={c}>{c}</li>
-                    ))}
-                  </ul>
-                  <p className={styles.mutedText}>
-                    Source <CitationRefs ids={result.complaint.citations} />
-                  </p>
-                </div>
-              </details>
-            )}
-            <details className={`card ${styles.fold}`}>
-              <summary className={styles.foldSummary}>Sources ({result.citations?.length ?? 0})</summary>
-              <div className={styles.foldBody}>
-                <CitationList citations={result.citations} sessionId={result.session_id} />
-              </div>
-            </details>
-          </div>
-
-          {result.session_id && (
-            <section className={`card ${styles.threadCard}`} aria-label="Case follow-up">
-              <FollowUpThread history={history} pending={pending} hasDecision={Boolean(decision)} />
-              {canAsk && <FollowUpBox onAsk={onFollowUp} busy={busy} />}
-            </section>
-          )}
+          <SidePanel
+            key={result.session_id ?? 'no-session'}
+            result={result}
+            history={history}
+            pending={pending}
+            hasDecision={Boolean(decision)}
+            canAsk={canAsk}
+            onFollowUp={onFollowUp}
+            busy={busy}
+          />
         </aside>
       </div>
     </div>
@@ -451,22 +420,52 @@ function Conflicts({ conflicts }) {
   );
 }
 
-function EvidenceCard({ ev }) {
-  const [open, setOpen] = useState(ev.status !== 'not_found');
+// Most relevant first: evidence the decision cites, then by how much it tells us.
+const STATUS_RANK = { found: 0, partial: 1, ambiguous: 2, failed: 3, not_found: 4 };
+
+function EvidenceList({ evidence, decision }) {
+  const cited = new Set(decision?.citations ?? []);
+  const score = (ev) => ((ev.citations ?? []).some((n) => cited.has(n)) ? 0 : 10) + (STATUS_RANK[ev.status] ?? 5);
+  const ranked = [...evidence].sort((a, b) => score(a) - score(b));
+  const shown = ranked.filter((ev) => ev.status !== 'not_found');
+  const missing = ranked.filter((ev) => ev.status === 'not_found');
   return (
-    <div className={`card ${styles.evCard} ${styles[`ev_${ev.status}`] ?? ''}`}>
-      <button type="button" className={styles.evHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <section aria-label="Evidence">
+      <h3 className={styles.h3}>Evidence</h3>
+      <ul className={styles.evList}>
+        {shown.map((ev) => (
+          <EvidenceRow key={ev.key} ev={ev} />
+        ))}
+        {missing.length > 0 && <MissingRow items={missing} />}
+      </ul>
+    </section>
+  );
+}
+
+// One line per source of evidence; facts, chart and notes open on demand.
+function EvidenceRow({ ev }) {
+  const [open, setOpen] = useState(false);
+  const hasMore = ev.facts?.length > 0 || ev.gps?.length > 0 || Boolean(ev.note);
+  return (
+    <li className={`${styles.evRow} ${styles[`ev_${ev.status}`] ?? ''}`}>
+      <button type="button" className={styles.evRowHead} aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={!hasMore}>
         <span className={styles.evIcon} aria-hidden="true">
           {EVIDENCE_ICON[ev.status] ?? '•'}
         </span>
-        <span className={styles.evTitle}>{ev.title}</span>
-        <span className={styles.evStatus}>{EVIDENCE_TEXT[ev.status] ?? ev.status}</span>
+        <span className={styles.evRowTitle}>{ev.title}</span>
+        <span className={styles.evRowStatus}>{EVIDENCE_TEXT[ev.status] ?? ev.status}</span>
+        <span className={`${styles.evRowSummary} ${open ? styles.evRowSummaryOpen : ''}`}>{ev.summary}</span>
+        {hasMore && (
+          <span className={styles.evRowMore} aria-hidden="true">
+            {open ? 'Hide' : 'Details'}
+          </span>
+        )}
       </button>
-      <p className={styles.evSummary}>
-        {ev.summary} <CitationRefs ids={ev.citations} />
-      </p>
+      <span className={styles.evRowRefs}>
+        <CitationRefs ids={ev.citations} />
+      </span>
       {open && (
-        <>
+        <div className={styles.evRowBody}>
           {ev.facts?.length > 0 && (
             <dl className={styles.facts}>
               {ev.facts.map(([k, v]) => (
@@ -479,9 +478,40 @@ function EvidenceCard({ ev }) {
           )}
           {ev.gps?.length > 0 && <GpsTimeline points={ev.gps} deliveredAt={ev.deliveredAt} deliveredIndex={ev.deliveredIndex} reference={ev.reference} />}
           {ev.note && <p className={styles.mutedText}>{ev.note}</p>}
-        </>
+        </div>
       )}
-    </div>
+    </li>
+  );
+}
+
+// Everything "not on file" shares one line; the reasons open on demand.
+function MissingRow({ items }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className={`${styles.evRow} ${styles.ev_not_found}`}>
+      <button type="button" className={styles.evRowHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className={styles.evIcon} aria-hidden="true">
+          ∅
+        </span>
+        <span className={styles.evRowTitle}>Not on file</span>
+        <span className={styles.evRowStatus}>{items.length}</span>
+        <span className={styles.evRowSummary}>{items.map((ev) => ev.title).join(' · ')}</span>
+        <span className={styles.evRowMore} aria-hidden="true">
+          {open ? 'Hide' : 'Details'}
+        </span>
+      </button>
+      {open && (
+        <div className={styles.evRowBody}>
+          <ul className={styles.claims}>
+            {items.map((ev) => (
+              <li key={ev.key}>
+                <strong>{ev.title}:</strong> {ev.summary} <CitationRefs ids={ev.citations} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -524,6 +554,70 @@ function OrderCard({ order }) {
   );
 }
 
+// Follow-up, Sources and Claims share one panel with tabs, so opening one never
+// pushes another off screen. A citation click opens the Sources tab (Citations.jsx).
+function SidePanel({ result, history, pending, hasDecision, canAsk, onFollowUp, busy }) {
+  const [tab, setTab] = useState(result.session_id ? 'follow' : 'sources');
+  const claims = result.complaint?.claims ?? [];
+
+  useEffect(() => {
+    const show = () => setTab('sources');
+    window.addEventListener('merlion:show-sources', show);
+    return () => window.removeEventListener('merlion:show-sources', show);
+  }, []);
+
+  const tabs = [
+    result.session_id && ['follow', 'Follow-up'],
+    ['sources', `Sources (${result.citations?.length ?? 0})`],
+    claims.length > 0 && ['claims', `Claims (${claims.length})`],
+  ].filter(Boolean);
+  const id = (t) => `side-tab-${t}`;
+  const panel = (t) => `side-panel-${t}`;
+
+  return (
+    <section className={`card ${styles.sidePanel}`} aria-label="Case follow-up, sources and claims">
+      <div className={styles.tabs} role="tablist" aria-label="Case panel">
+        {tabs.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={id(key)}
+            aria-selected={tab === key}
+            aria-controls={panel(key)}
+            tabIndex={tab === key ? 0 : -1}
+            className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {result.session_id && (
+        <div role="tabpanel" id={panel('follow')} aria-labelledby={id('follow')} hidden={tab !== 'follow'} className={styles.sideBody}>
+          <FollowUpThread history={history} pending={pending} hasDecision={hasDecision} />
+          {canAsk && <FollowUpBox onAsk={onFollowUp} busy={busy} />}
+        </div>
+      )}
+      <div role="tabpanel" id={panel('sources')} aria-labelledby={id('sources')} hidden={tab !== 'sources'} className={styles.sideScroll}>
+        <CitationList citations={result.citations} sessionId={result.session_id} />
+      </div>
+      {claims.length > 0 && (
+        <div role="tabpanel" id={panel('claims')} aria-labelledby={id('claims')} hidden={tab !== 'claims'} className={styles.sideScroll}>
+          <ul className={styles.claims}>
+            {claims.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p className={styles.mutedText}>
+            Source <CitationRefs ids={result.complaint.citations} />
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 const WHO = { user: 'You', assistant: 'Triage assistant' };
 
 function FollowUpThread({ history, pending, hasDecision }) {
@@ -540,7 +634,6 @@ function FollowUpThread({ history, pending, hasDecision }) {
 
   return (
     <div className={styles.threadWrap}>
-      <h3 className={styles.kicker}>Case follow-up</h3>
       <ol ref={listRef} className={styles.thread} role="log" aria-live="polite" aria-label="Case follow-up thread">
         {history.length === 0 && !pending && <li className={styles.msgSystem}>Ask about this case below. Answers stay in this thread.</li>}
         {history.map((m, i) =>

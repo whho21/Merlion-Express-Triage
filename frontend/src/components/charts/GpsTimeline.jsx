@@ -12,9 +12,9 @@ import styles from './Charts.module.css';
 export default function GpsTimeline({ points, deliveredAt, deliveredIndex, reference }) {
   if (!points?.length) return null;
   const place = reference === 'closest_ping' ? 'the closest recorded ping' : 'the address';
-  const width = 440;
-  const height = 120;
-  const pad = { top: 10, right: 12, bottom: 22, left: 40 };
+  const width = 720;
+  const height = 200;
+  const pad = { top: 14, right: 16, bottom: 26, left: 48 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
   const max = Math.max(200, ...points.map((p) => p.dist));
@@ -52,6 +52,7 @@ export default function GpsTimeline({ points, deliveredAt, deliveredIndex, refer
     <svg
       viewBox={`0 0 ${width} ${height}`}
       className={styles.svg}
+      style={{ maxHeight: 260 }}
       role="img"
       aria-label={`Driver distance from ${place} over time. Delivery recorded at ${deliveredAt} SGT. Closest ping ${closest.dist} metres at ${closest.t}.`}
     >
@@ -71,12 +72,12 @@ export default function GpsTimeline({ points, deliveredAt, deliveredIndex, refer
           points={points.map((p, i) => `${x(i)},${y(p.dist)}`).join(' ')}
           fill="none"
           stroke="var(--series-1)"
-          strokeWidth="2"
+          strokeWidth="2.5"
           strokeLinejoin="round"
         />
       )}
       {points.map((p, i) => (
-        <circle key={`${i}-${p.t}`} cx={x(i)} cy={y(p.dist)} r="4" fill="var(--series-1)" stroke="var(--surface-1)" strokeWidth="2">
+        <circle key={`${i}-${p.t}`} cx={x(i)} cy={y(p.dist)} r="5" fill="var(--series-1)" stroke="var(--surface-1)" strokeWidth="2">
           <title>{`${p.t} SGT — ${p.dist} m from ${place}${p.speed != null ? `, ${p.speed} km/h` : ''}`}</title>
         </circle>
       ))}

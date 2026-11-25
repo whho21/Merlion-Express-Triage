@@ -64,7 +64,7 @@ export default function TriagePage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.pageWide} ${state.result ? styles.pageFit : ''}`}>
       <header className={styles.pageHeader}>
         <div>
           <h1 className={styles.h1}>
