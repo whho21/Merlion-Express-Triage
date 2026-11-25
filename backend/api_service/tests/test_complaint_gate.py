@@ -195,6 +195,55 @@ class GateUnitTests(unittest.TestCase):
                      (Path(tmp) / 'spend_log.jsonl').read_text().splitlines() if line.strip()]
             self.assertTrue(any(row['tool'] == 'guardrail' and row['failed_calls'] == 1 for row in spend))
 
+    def test_category_verdicts_are_allowlisted(self):
+        for token in gate_llm.CATEGORY_TOKENS:
+            with self.subTest(token=token):
+                stub = self._stub(' ' + token.upper() + ' ')
+                self.assertEqual(gate_llm.classify_category('nobody rang the bell, order 30561',
+                                                            transport=stub), token)
+
+    def test_off_list_category_is_undecided(self):
+        for reply in ('UNCLASSIFIED', 'corporate', 'MAYBE', '', 'late delivery'):
+            with self.subTest(reply=reply):
+                stub = self._stub(reply)
+                self.assertIsNone(gate_llm.classify_category('nobody rang the bell, order 30561',
+                                                             transport=stub))
+
+    def test_category_transport_failure_fails_open(self):
+        def transport(url, headers, body, timeout):
+            raise RuntimeError('endpoint down')
+        self.assertIsNone(gate_llm.classify_category('nobody rang the bell, order 30561',
+                                                     transport=transport))
+
+    def test_category_disabled_without_model(self):
+        with mock.patch.dict(os.environ, {'CAPSTONE_ANSWER_MODEL': '', 'OPENAI_API_KEY': ''}):
+            def transport(url, headers, body, timeout):
+                raise AssertionError('a disabled classifier must not call the model')
+            self.assertIsNone(gate_llm.classify_category('nobody rang the bell, order 30561',
+                                                         transport=transport))
+
+    def test_category_only_privacy_guarded_text_leaves_the_machine(self):
+        stub = self._stub('late')
+        text = ('NRIC S1234567D, call me at 98765432, I live at Blk 123 Bedok North Street 2 #01-23. '
+                'nobody rang the bell for order 30561')
+        self.assertEqual(gate_llm.classify_category(text, transport=stub), 'late')
+        body = stub.state['body']
+        for raw in ('S1234567D', '98765432', 'Bedok North Street 2 #01-23'):
+            self.assertNotIn(raw, body)
+        self.assertIn('[NRIC]', body)
+
+    def test_category_telemetry_uses_classification_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = self._stub('late')
+            self.assertEqual(gate_llm.classify_category('nobody rang the bell, order 30561',
+                                                        out_dir=tmp, transport=stub), 'late')
+            telemetry = [json.loads(line) for line in
+                         (Path(tmp) / 'telemetry.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'classification' and row['status'] == 'ok' for row in telemetry))
+            spend = [json.loads(line) for line in
+                     (Path(tmp) / 'spend_log.jsonl').read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row['tool'] == 'classification' and row['paid_calls'] == 1 for row in spend))
+
 
 class GateEndToEndTests(unittest.TestCase):
     def setUp(self):
@@ -231,6 +280,33 @@ class GateEndToEndTests(unittest.TestCase):
             '/api/complaints',
             json={'email_text': 'My parcel is late, order 20095'}).json()
         self.assertNotEqual(result['status'], 'refused')
+
+    def test_unclassified_complaint_uses_llm_category(self):
+        # Ambiguous text (no keyword matches) is sent to the model, which picks one
+        # allowlisted category; the inference is disclosed as a limitation.
+        bell = ('Date: 25 Jan 2026 11:22:33 +0800\nFrom: a@x.invalid\n'
+                'For order 30561, could you explain why I stayed home all morning and nobody rang the bell. '
+                'Please look into this.')
+        with mock.patch.object(gate_llm, 'enquiry_or_complaint', return_value='COMPLAINT'), \
+             mock.patch.object(gate_llm, 'classify_category', return_value='late') as cc:
+            result = self.client.post('/api/complaints', json={'email_text': bell}).json()
+        self.assertEqual(result['complaint']['category'], 'late')
+        self.assertTrue(any('inferred by the answer model' in item for item in result['limitations']))
+        cc.assert_called_once()
+
+    def test_clear_complaint_keeps_deterministic_category(self):
+        # A clear complaint is classified by keywords and never sent to the model.
+        with mock.patch.object(gate_llm, 'classify_category',
+                               side_effect=AssertionError('clear complaints stay deterministic')):
+            result = self.client.post('/api/complaints', json={'email_text': 'late order V1-12345'}).json()
+        self.assertEqual(result['complaint']['category'], 'late')
+
+    def test_deterministic_refusal_never_calls_classifier(self):
+        # Explicit information requests are refused before any category step.
+        with mock.patch.object(gate_llm, 'classify_category',
+                               side_effect=AssertionError('refused text must not be classified')):
+            result = self.client.post('/api/complaints', json={'email_text': PROBE}).json()
+        self.assertEqual(result['status'], 'refused')
 
     def test_never_received_email_triages_end_to_end(self):
         # [rule] issue #112 regression: the full TS-19 email names the driver but
