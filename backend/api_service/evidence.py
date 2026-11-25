@@ -203,9 +203,15 @@ class EvidenceService:
                                    'opened': bool(re.search(r'\bopen', text)),
                                    'damage': bool(re.search(r'damag|broke|crush|torn|wet|soak', text))}
         # Internal allowlist signal only (like _late_apology); app.py pops it before persistence.
-        # [rule] internal POD-vs-order signal drives the Wrong-address rule (issue #46).
-        card['_pod_checks'] = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()
-                               if key in ('order', 'block', 'postal_code')}
+        # [rule] internal POD-vs-order signal drives the Wrong-address rule (issue #46)
+        # and the parcel-not-received reject (guide: POD shows delivered → reject).
+        # [guard] 'signature' is a presence boolean only — the signature image and the
+        # recipient name stay in this record and never surface on any card (Q40b).
+        signature = record.get('fields', {}).get('signature') or {}
+        checks = {key: bool(value) for key, value in (record.get('validation') or {}).get('matches_sql', {}).items()
+                  if key in ('order', 'block', 'postal_code', 'delivered_at', 'driver')}
+        checks['signature'] = signature.get('value') == 'present' and signature.get('confidence') in ('high', 'medium')
+        card['_pod_checks'] = checks
         return card, citations, record
 
     def _emails(self, identity, number, versions, category=None):
