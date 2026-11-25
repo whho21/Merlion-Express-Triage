@@ -38,6 +38,30 @@ log.setLevel(logging.INFO)
 ID = re.compile(r'^sess-[0-9a-f]{32}$')
 
 
+def why_no_resolution(result):
+    """[honest] explain an abstention from the cited records, deterministically.
+
+    A 'why' follow-up with no recommendation or referral has no decision to phrase,
+    so a generic 'cannot answer' is unhelpful. State the decisive verified facts
+    (delivery vs promise, POD status) instead. Facts only — no model, no invention.
+    """
+    parts = ['No recommendation or referral is supported by the verified records.']
+    order = result.order
+    delivery = next((c for c in result.evidence if c.key == 'delivery' and c.status == 'found'), None)
+    if order is not None and delivery is not None:
+        facts = dict(delivery.facts)
+        delivered = facts.get('Recorded delivery time (timezone unverified)')
+        promised = order.promised_date
+        late = facts.get('Recorded late')
+        if delivered and promised:
+            verdict = {'Yes': 'recorded as late', 'No': 'recorded as not late'}.get(late, 'late flag unavailable')
+            parts.append(f'The delivery record shows delivery on {delivered[:10]} against a promise of {promised}, {verdict}.')
+    pod = next((c for c in result.evidence if c.key == 'pod'), None)
+    if pod is not None and pod.status != 'found':
+        parts.append(f'The POD slip is {pod.status}; see the POD card and its citations for the detail.')
+    return ' '.join(parts)
+
+
 def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, weekly_source=None):
     if not 0 < timeout <= 15:
         raise ValueError("timeout must be between 0 and 15 seconds")
@@ -1100,19 +1124,24 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                         body.message, re.I,
                     )
                     if decision_question:
-                        action = result.recommendation.action if result.recommendation else None
-                        outcome = ('apology' if action == 'Apology only' else 'refund' if action == 'Refund'
-                                   else 'trace' if result.referral else 'abstain')
+                        if result.recommendation is None and result.referral is None:
+                            # [honest] nothing to phrase: explain the abstention from the
+                            # cited records rather than a generic 'cannot answer'.
+                            result.follow_up_answer = why_no_resolution(result)
+                        else:
+                            action = result.recommendation.action if result.recommendation else None
+                            outcome = ('apology' if action == 'Apology only' else 'refund' if action == 'Refund'
+                                       else 'trace' if result.referral else 'abstain')
 
-                        class AnswerCall:
-                            def resolve(self, _):
-                                return select_answer(outcome)
+                            class AnswerCall:
+                                def resolve(self, _):
+                                    return select_answer(outcome)
 
-                        try:
-                            result.follow_up_answer = calls.resolve(AnswerCall(), '', timeout, tool='answer')
-                        except DependencyError:
-                            # [guard] the model only selects reviewed phrasing; decisions stay in code.
-                            result.follow_up_answer = PHRASES[outcome][0]
+                            try:
+                                result.follow_up_answer = calls.resolve(AnswerCall(), '', timeout, tool='answer')
+                            except DependencyError:
+                                # [guard] the model only selects reviewed phrasing; decisions stay in code.
+                                result.follow_up_answer = PHRASES[outcome][0]
             if body.selected_candidate:
                 result.clarification = {'question': 'Does your question concern the selected order?', 'hint': 'The message was not interpreted because free text may contain conflicting instructions.'}
         result.recovered, result.messages = False, None
