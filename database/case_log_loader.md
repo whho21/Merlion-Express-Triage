@@ -186,10 +186,12 @@ always follow it, in this order:
 1. `load_clean_cases.py` — full rebuild (the loader).
 2. `populate_clean_zones.py` — client Q03/Q26: reporting zones from the
    delivery-address town.
-3. `populate_clean_identity.py` — client Q18: driver attribution from the
+3. `populate_clean_corporate.py` — client Q16: corporate accounts from complaint
+   emails, linked to clean cases by exact order and same/next-day case opening.
+4. `populate_clean_identity.py` — client Q18: driver attribution from the
    latest delivery, not the hand-typed case-log `Driver` column.
 
-`scripts/rebuild_clean_cases.sh` runs the three steps together and prints the
+`scripts/rebuild_clean_cases.sh` runs all four steps together and prints the
 verification counts. Connection settings are read from `CAPSTONE_DB_*` in
 `.env` when no arguments are given; explicit arguments always win.
 
@@ -214,16 +216,21 @@ unset merlion_db_password
 **Expected output (baseline numbers):**
 
 ```text
-== 1/3 load_clean_cases.py (full rebuild; clears enrichment) ==
+== 1/4 load_clean_cases.py (full rebuild; clears enrichment) ==
 Rule version: case-clean-v0.1
 raw_case_log: 505
 clean_cases: 500
 clean_case_members: 505
 mapped source rows: 505
-== 2/3 populate_clean_zones.py (client Q03/Q26 address-town zones) ==
+== 2/4 populate_clean_zones.py (client Q03/Q26 address-town zones) ==
 Address zones populated: 40
 Address zones unresolved: 5
-== 3/3 populate_clean_identity.py (client Q18 delivery-backed drivers) ==
+== 3/4 populate_clean_corporate.py (client Q16 email-backed accounts) ==
+Corporate email links read: 11
+Corporate clean-case rows linked: 15
+Corporate clean-case conflicts: 0
+Corporate emails unresolved: 0
+== 4/4 populate_clean_identity.py (client Q18 delivery-backed drivers) ==
 Driver rows updated: 405
 Resolved clean-case drivers: 462
 Unresolved clean-case drivers: 38
