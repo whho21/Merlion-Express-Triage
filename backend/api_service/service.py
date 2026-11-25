@@ -316,6 +316,15 @@ def case_identity_mismatch(provider, timeout, calls, order_id, customer):
 LOOKUP_REQUEST_RE = re.compile(
     r"\b(?:address|driver|recipient|details|information|parcel details|order details|status)\b", re.I)
 
+# [rule] client Q40a: a delivery-date / status confirmation ask with no problem
+# stated is an enquiry ("Please confirm whether it is due tomorrow"), refused
+# deterministically without a model call. Complaint content is checked first, so
+# a problem stated in the same text still proceeds.
+STATUS_ENQUIRY_RE = re.compile(
+    r"\b(?:confirm whether|is it due|due (?:tomorrow|today|tonight|on|by|this)"
+    r"|when (?:will|is|does|can) (?:it|my|the)|what time|expected (?:delivery|date|arrival)"
+    r"|will it (?:arrive|come|be delivered)|is my (?:parcel|order) (?:due|coming|arriving))\b", re.I)
+
 
 BARE_QUESTION_RE = re.compile(r"\?\s*[!.\s]*$", re.I)  # text closes on a question: the enquiry form
 # [rule] client ruling 24 Nov (Q40a follow-up): only complaint emails triage. A bare
@@ -347,6 +356,10 @@ def lookup_gate(text):
     if PROBLEM_RE.search(text or '') or NON_RECEIPT_RE.search(text or ''):
         return 'proceed'
     if LOOKUP_REQUEST_RE.search(text or ''):
+        return 'refuse'
+    if STATUS_ENQUIRY_RE.search(text or ''):
+        # [guard] a date/status confirmation ask with no problem stated is an enquiry
+        # (client Q40a); refused here without a model call.
         return 'refuse'
     if BARE_QUESTION_RE.search(text or ''):
         # [guard] fail safe (client Q40a): any bare status/location question over an
