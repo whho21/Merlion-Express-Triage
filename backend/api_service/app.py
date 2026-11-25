@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from backend.unstructured.emails import NON_RECEIPT_RE, classify
 from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
-from .corporate import account_in, apply_escalation, month_of, valid_history
+from .corporate import ESCALATION_THRESHOLD, account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
 from .rates import CENT
@@ -826,25 +826,33 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         if not valid_history(history):
             # [integrity] a malformed history payload is treated as unavailable, not zero.
             return
-        count = history['count']
+        logged = history['count']
+        # [rule] client Q16: "three complaints in a month" — the complaint being
+        # triaged is itself one of that month's complaints (it joins the log when
+        # handled), so the verified count is the logged history plus this one.
+        total = logged + 1
         citation_n, rule_n = None, None
-        if count and history.get('citation'):
+        if logged and history.get('citation'):
             entry = dict(history['citation'], n=len(result['citations']) + 1)
             result['citations'].append(entry)
             citation_n = entry['n']
             # [cite] client Q16 authority for the escalation.
             rule_n = add_client_citation(result, 'Q16')
         card = {'key': 'corporate', 'title': 'Corporate account',
-                'status': 'found' if count else 'not_found',
+                'status': 'found' if logged else 'not_found',
                 # [honest] a "third time this month" claim without logged history is
                 # unverified, shown as such rather than accepted or rejected.
-                'summary': (f'{count} logged complaint(s) for {account} in {month}.' if count else
-                            f'No logged complaints for {account} in {month}; a "third time this month" claim stays unverified.'),
-                'facts': [('Account', account), ('Month', month), ('Logged complaints', str(count))],
+                'summary': (f'{logged} logged complaint(s) for {account} in {month}; '
+                            f'including this complaint: {total}.' if logged else
+                            f'No logged complaints for {account} in {month}; including this complaint: {total}. '
+                            'A "third time this month" claim stays unverified.'),
+                'facts': [('Account', account), ('Month', month),
+                          ('Logged complaints', str(logged)), ('Including this complaint', str(total))],
                 'citations': [n for n in (citation_n, rule_n) if n]}
         result['evidence'].append(card)
-        if count and rule_n:
-            apply_escalation(result, account, month, count, rule_n)
+        if total >= ESCALATION_THRESHOLD and rule_n:
+            apply_escalation(result, account, month, total, rule_n,
+                             basis=f'{logged} logged + this complaint ({total})')
 
     @app.get('/api/health')
     def health():

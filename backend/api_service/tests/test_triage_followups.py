@@ -86,6 +86,12 @@ def test_apply_escalation_below_threshold_is_ignored():
     assert result['limitations'] == []
 
 
+def test_apply_escalation_basis_states_the_arithmetic():
+    result = {'limitations': []}
+    assert apply_escalation(result, 'MERL-C-0042', '2026-03', ESCALATION_THRESHOLD, basis='2 logged + this complaint (3)')
+    assert any('2 logged + this complaint (3)' in item for item in result['limitations'])
+
+
 def test_identity_mismatch_asks_before_showing_details(tmp_path):
     provider = SingleOrderProvider(order_customer='Sim Yi Xuan', case_customers=('Someone Else',))
     with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
@@ -123,7 +129,23 @@ def test_verified_history_escalates(tmp_path):
         card = next(c for c in result['evidence'] if c['key'] == 'corporate')
         assert card['status'] == 'found'
         assert '3 logged complaint(s)' in card['summary']
+        assert 'including this complaint: 4' in card['summary']
         assert any('Head of CX' in item for item in result['limitations'])
+
+
+def test_current_complaint_completes_the_threshold(tmp_path):
+    # [rule] client Q16: the complaint being triaged is one of the month's
+    # complaints — 2 logged + this one = 3 → Head of CX (spreadsheet TS-17,
+    # MERL-C-0042 in 2026-03 has 2 logged cases).
+    provider = CorporateProvider(2)
+    with TestClient(create_app(provider, str(tmp_path / 'sessions.db'))) as client:
+        result = submit(client, 'Date: Mon, 02 Mar 2026 13:14:00 +0800\n\nThis is the 3rd late delivery this month for corporate account MERL-C-0042. Order 24709 is late.')
+        card = next(c for c in result['evidence'] if c['key'] == 'corporate')
+        assert card['status'] == 'found'
+        assert '2 logged complaint(s)' in card['summary']
+        assert 'including this complaint: 3' in card['summary']
+        assert any('2 logged + this complaint (3)' in item and 'Head of CX' in item
+                   for item in result['limitations'])
 
 
 def test_below_threshold_shows_count_without_escalation(tmp_path):

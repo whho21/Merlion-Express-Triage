@@ -1,10 +1,11 @@
 """Verified corporate-account escalation (client Q16/Q17).
 
 The client's rule: count complaints per corporate account by calendar month;
-three or more in a month must go to the Head of CX. The count comes from the
-cleaned case log (`clean_cases.review_flags.corporate_account`), never from the
-customer's own claim in the email. When no verified history exists, the API says
-so instead of inferring an escalation.
+three or more in a month must go to the Head of CX. The logged count comes from
+the cleaned case log (`clean_cases.review_flags.corporate_account`), never from
+the customer's own claim in the email — and the complaint being triaged counts
+as one of the month's complaints (it joins the log when handled). When no
+verified history exists, the API says so instead of inferring an escalation.
 """
 from __future__ import annotations
 
@@ -45,16 +46,19 @@ def valid_history(history):
         and re.fullmatch(r'\d{4}-\d{2}', str(history.get('month', ''))) is not None
 
 
-def apply_escalation(result, account, month, count, citation=None):
+def apply_escalation(result, account, month, count, citation=None, basis=None):
     """Mutate a saved complaint result with the escalation rule.
 
-    Returns True when escalation applies. A recommendation becomes an approval
-    case; without one, the limitation still tells the agent to escalate.
+    `count` is the month total including the complaint being triaged; `basis`
+    states the arithmetic (e.g. '2 logged + this complaint (3)') so the agent
+    can check it. Returns True when escalation applies. A recommendation
+    becomes an approval case; without one, the limitation still tells the
+    agent to escalate.
     """
-    # [rule] client Q16/Q17: three or more logged complaints in a calendar month → Head of CX.
+    # [rule] client Q16/Q17: three or more complaints in a calendar month → Head of CX.
     if count < ESCALATION_THRESHOLD:
         return False
-    reason = (f'Corporate account {account} has {count} verified complaints in {month}; '
+    reason = (f'Corporate account {account} has {basis or count} complaints in {month}; '
               'escalate to the Head of CX.')
     result.setdefault('limitations', []).append(reason)
     recommendation = result.get('recommendation')
