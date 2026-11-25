@@ -72,43 +72,18 @@ def select_answer(outcome):
 
 
 # ---- GPS card wording -------------------------------------------------------
-# The backend computes every GPS fact (gps.closest_ping) as display slots. The
-# model only writes the sentence around {placeholders}; it never sees or writes a
-# number, and its own words may not describe timing, movement, distance or the
-# customer (#111 review: a number check alone does not check meaning). The slots
-# are filled in by code after the template passes.
-GPS_SLOTS = {
-    'closest_ping_time': 'time (HH:MM, Singapore) of the recorded GPS ping closest to the recorded delivery time',
-    'timing': 'how far that ping is from the recorded delivery time, e.g. "N min after the recorded delivery time"',
-    'movement': 'the speed recorded at that ping, e.g. "at a recorded speed of N km/h"',
-    'near_count': 'how many of the pings in the hour around delivery are within the radius, e.g. "N of M pings"',
-    'radius': 'the radius used for that count, in metres',
+# The model only CHOOSES between reviewed GPS sentence templates (the same pattern
+# as select_answer above). It never writes text that is shown, so it cannot add a
+# negation or any other claim (#111 review: a word blacklist cannot check meaning).
+# Every fact comes from gps.closest_ping's display slots, filled in by code.
+GPS_TEMPLATES = {
+    'A': ('The closest recorded GPS ping was at {closest_ping_time}, {timing}, {movement}; '
+          '{near_count} in the hour around delivery were within {radius} of it.'),
+    'B': ('Closest recorded GPS ping: {closest_ping_time}, {timing}, {movement}. '
+          'Of the pings in the hour around delivery, {near_count} were within {radius} of it.'),
+    'C': ('In the hour around delivery, {near_count} were within {radius} of the closest recorded GPS ping, '
+          'which was at {closest_ping_time}, {timing}, {movement}.'),
 }
-GPS_REQUIRED = ('closest_ping_time', 'timing', 'movement', 'near_count')
-GPS_FALLBACK = ('The closest recorded GPS ping was at {closest_ping_time}, {timing}, {movement}; '
-                '{near_count} in the hour around delivery were within {radius} of it.')
-# Words that would add a claim the slots do not make.
-GPS_CLAIM_WORDS = re.compile(
-    r"\b(stop\w*|stationary|parked|idle|wait\w*|moving|move\w*|drov\w*|driv(?:e|es|ing)|travel\w*|arriv\w*|left|"
-    r"reach\w*|near\w*|far|away|close|closer|before|after|early|earlier|late|later|delivered|address|customer|home|"
-    r"door|block|prove\w*|proof|confirm\w*|shows?|showed|definitely|certainly|clearly|likely|probably|guarantee\w*)\b",
-    re.I)
-
-
-def gps_template_ok(template):
-    """[guard] placeholders only for facts: no digits, no claim words, each required slot once."""
-    if not isinstance(template, str):
-        return False
-    template = template.strip()
-    if not 20 <= len(template) <= 240 or '\n' in template or not template.endswith('.'):
-        return False
-    names = re.findall(r'\{(\w+)\}', template)
-    if any(n not in GPS_SLOTS for n in names) or any(names.count(r) != 1 for r in GPS_REQUIRED):
-        return False
-    words = re.sub(r'\{\w+\}', ' ', template)
-    if re.search(r'[0-9{}]', words) or GPS_CLAIM_WORDS.search(words):
-        return False
-    return True
 
 
 def fill_gps(template, slots):
@@ -116,8 +91,8 @@ def fill_gps(template, slots):
 
 
 def gps_fallback(slots):
-    """Deterministic sentence used when the model is off, fails or its template is rejected."""
-    return fill_gps(GPS_FALLBACK, slots)
+    """Template A: used when the model is off, fails or returns anything but a template letter."""
+    return fill_gps(GPS_TEMPLATES['A'], slots)
 
 
 def describe_gps(slots):
@@ -132,27 +107,24 @@ def describe_gps(slots):
     key, base = config['api_key'], config['base_url']
     if not key or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', model):
         return fallback
-    # [guard] the model receives only the placeholder names and what they mean:
-    # no numbers, no order, driver, customer or address.
-    payload = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 80, 'messages': [
-        {'role': 'system', 'content': (
-            'Write one plain English sentence template (under 30 words) for a customer-service agent about GPS '
-            'records around a recorded delivery time. Use each of these placeholders exactly once, written in curly '
-            'braces: {closest_ping_time}, {timing}, {movement}, {near_count}; you may also use {radius}. Do not write '
-            'any numbers or times yourself, and do not describe timing, movement, distance, the delivery outcome or '
-            'the customer except through the placeholders. Return only the sentence.')},
-        {'role': 'user', 'content': json.dumps(GPS_SLOTS)}]}).encode()
+    # [guard] the model sees only the reviewed templates (placeholders, no numbers,
+    # no order, driver, customer or address) and answers with one letter.
+    payload = json.dumps({'model': model, 'temperature': 0, 'max_tokens': 2, 'messages': [
+        {'role': 'system', 'content': ('Choose the clearest wording for a customer-service agent. '
+                                       'Return exactly one letter: A, B or C.')},
+        {'role': 'user', 'content': json.dumps(GPS_TEMPLATES)}]}).encode()
     request = urllib.request.Request(base.rstrip('/') + '/chat/completions', data=payload,
         headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(request, timeout=4) as response:
-            body = response.read(8193)
-        if len(body) > 8192:
+            body = response.read(4097)
+        if len(body) > 4096:
             return fallback
         parsed = json.loads(body)
         log_gps_spend(model, parsed.get('usage'))
-        template = parsed['choices'][0]['message']['content'].strip()
-        return fill_gps(template, slots) if gps_template_ok(template) else fallback
+        choice = parsed['choices'][0]['message']['content'].strip()
+        # [guard] only an exact template letter is accepted; any free text is ignored.
+        return fill_gps(GPS_TEMPLATES[choice], slots) if choice in GPS_TEMPLATES else fallback
     except Exception:
         return fallback
 

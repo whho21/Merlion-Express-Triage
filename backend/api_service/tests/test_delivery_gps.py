@@ -85,7 +85,8 @@ def test_selected_candidate_delivery_and_flat_gps(tmp_path, monkeypatch):
         assert card['status'] == 'partial' and card['facts'][0] == ['Matching pings in conditional window', '1']
         # Chart data: one ping, which is itself the closest recorded ping.
         assert card['gps'] == [{'t': '16:00', 'm': 0, 'dist': 0, 'speed': 10}] and card['reference'] == 'closest_ping'
-        assert card['deliveredAt'] == '16:00' and 'not from the customer' in card['note']
+        assert card['deliveredAt'] == '16:00' and card['note'] == gps.REFERENCE_NOTE
+        assert 'not the driver’s known position' in card['note'] and 'customer’s address' in card['note']
         assert 'vendor confirmation is absent' in card['summary']
         assert next(c for c in selected['citations'] if c['n'] == card['citations'][0])['ref'] == 'data/logs/gps_pings_sample.jsonl'
         assert client.get('/api/sessions/' + initial['session_id']).json()['evidence'] == selected['evidence']

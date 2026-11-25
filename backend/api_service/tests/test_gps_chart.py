@@ -47,23 +47,19 @@ def slots():
             'movement': 'at a recorded speed of 35 km/h', 'near_count': '1 of 4 pings', 'radius': '200 m'}
 
 
-def test_template_guard_checks_meaning_not_just_numbers():
-    ok = 'The closest GPS ping was recorded at {closest_ping_time}, {timing}, {movement}, and {near_count} fell within {radius} of it.'
-    assert answer.gps_template_ok(ok)
-    # #111 review example: a movement claim the data does not support is rejected.
-    assert not answer.gps_template_ok('The driver was stopped at {closest_ping_time}, {timing}, {movement}; {near_count}.')
-    assert not answer.gps_template_ok('The ping at {closest_ping_time} came {timing} {movement}; {near_count} within 150 m.')  # own number
-    assert not answer.gps_template_ok('The driver reached the customer at {closest_ping_time}, {timing}, {movement}; {near_count}.')
-    assert not answer.gps_template_ok('GPS data at {closest_ping_time} {movement}; {near_count}.')  # {timing} missing
-    assert not answer.gps_template_ok('At {closest_ping_time} {timing} {movement} {near_count} {driver}.')  # unknown slot
-    assert answer.fill_gps(ok, slots()).startswith('The closest GPS ping was recorded at 14:28, 15 min after the recorded delivery time')
+def test_reviewed_templates_fill_every_slot_and_add_no_numbers():
+    for letter, template in answer.GPS_TEMPLATES.items():
+        assert not any(ch.isdigit() for ch in template), letter
+        text = answer.fill_gps(template, slots())
+        for value in slots().values():
+            assert value in text, (letter, value)
 
 
-def test_no_model_means_fixed_sentence_and_no_network(monkeypatch):
+def test_no_model_means_template_a_and_no_network(monkeypatch):
     monkeypatch.setenv('CAPSTONE_ANSWER_MODEL', '')
     monkeypatch.setattr(answer.urllib.request, 'urlopen', lambda *a, **k: (_ for _ in ()).throw(AssertionError('network')))
     text = answer.describe_gps(slots())
-    assert text == answer.gps_fallback(slots())
+    assert text == answer.fill_gps(answer.GPS_TEMPLATES['A'], slots())
     assert '14:28, 15 min after the recorded delivery time, at a recorded speed of 35 km/h' in text and '1 of 4 pings' in text
 
 
@@ -74,7 +70,7 @@ def fake_model(content, seen=None):
 
         def __exit__(self, *exc):
             return False
-    body = {'choices': [{'message': {'content': content}}], 'usage': {'prompt_tokens': 120, 'completion_tokens': 30}}
+    body = {'choices': [{'message': {'content': content}}], 'usage': {'prompt_tokens': 120, 'completion_tokens': 1}}
 
     def urlopen(request, *a, **k):
         if seen is not None:
@@ -83,18 +79,18 @@ def fake_model(content, seen=None):
     return urlopen
 
 
-def test_model_template_is_filled_by_code_and_spend_is_logged(monkeypatch, tmp_path):
+def test_model_only_chooses_a_reviewed_template(monkeypatch, tmp_path):
     monkeypatch.setenv('CAPSTONE_ANSWER_MODEL', 'gpt-4o-mini')
     monkeypatch.setattr(answer, 'settings', lambda root: {'api_key': 'test-key', 'base_url': 'https://example.invalid/v1'})
     monkeypatch.setattr(answer, 'SPEND_LOG', tmp_path / 'spend_log.jsonl')
     seen = []
-    template = 'GPS shows its closest ping at {closest_ping_time}, {timing}, {movement}; {near_count} were within {radius}.'
-    monkeypatch.setattr(answer.urllib.request, 'urlopen', fake_model(template, seen))
-    assert answer.describe_gps(slots()) == answer.gps_fallback(slots())  # "shows" is a claim word: rejected
-    template = 'Its closest ping came at {closest_ping_time}, {timing}, {movement}; {near_count} were within {radius}.'
-    monkeypatch.setattr(answer.urllib.request, 'urlopen', fake_model(template, seen))
-    assert answer.describe_gps(slots()) == ('Its closest ping came at 14:28, 15 min after the recorded delivery time, '
-                                            'at a recorded speed of 35 km/h; 1 of 4 pings were within 200 m.')
+    monkeypatch.setattr(answer.urllib.request, 'urlopen', fake_model('B', seen))
+    assert answer.describe_gps(slots()) == answer.fill_gps(answer.GPS_TEMPLATES['B'], slots())
     assert not any(ch.isdigit() for ch in json.loads(seen[-1])['messages'][1]['content'])  # the model sees no numbers
+    # #111 review examples: any free text, a negation or a movement claim, is never shown.
+    for reply in ['No GPS ping was recorded at {closest_ping_time}, {timing}, {movement}; {near_count}.',
+                  'The driver was stopped at {closest_ping_time}.', 'b', 'A.', '']:
+        monkeypatch.setattr(answer.urllib.request, 'urlopen', fake_model(reply))
+        assert answer.describe_gps(slots()) == answer.gps_fallback(slots()), reply
     entry = json.loads((tmp_path / 'spend_log.jsonl').read_text().splitlines()[-1])
     assert entry['tool'] == 'gps_summary' and entry['paid_calls'] == 1 and entry['prompt_tokens'] == 120
