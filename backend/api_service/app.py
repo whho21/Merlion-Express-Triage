@@ -265,6 +265,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         rate_fee = None
         rate_refs = []
         pod_checks = None
+        ph_delivery = None
         email_claims = state.get('email_claims') or {}
         # [rule] evidence + conflicts are gathered at question time from A's verified cached artifacts.
         class EvidenceCall:
@@ -313,8 +314,12 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 state['result']['evidence'].append(card)
                 state.setdefault('source_versions', {}).update(rate['versions'])
                 rate_fee, rate_refs = rate['delivery_fee_sgd'], card['citations']
+                # [rule] guide 'Public holiday non-delivery': internal PH-gate signal
+                # popped before persistence (mirrors _pod_checks/_cod_on_card).
+                ph_delivery = rate.pop('_ph_delivery', None)
             except (DependencyError, KeyError, TypeError, ValueError):
                 state['result']['limitations'].append('Rate inputs could not be verified.')
+        assess_public_holiday(state, ph_delivery, rate_refs)
         assess_late(state, late_apology, rate_fee, rate_refs)
         assess_trace(state, pod_checks)
         assess_wrong_address(state, pod_checks)
@@ -332,6 +337,47 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         entry = dict(source, n=len(result['citations']) + 1)
         result['citations'].append(entry)
         return entry['n']
+
+    def assess_public_holiday(state, ph_delivery, rate_refs):
+        """Resolution Guide 'Public holiday non-delivery' + rate-card footnote.
+
+        The delivery landed on a Singapore public holiday, where the rate card
+        offers no standard delivery (PH delivery is Express at 2x), so the
+        late-delivery claim is rejected and the next working day is offered.
+        Runs before assess_late so no standard fee refund is ever computed for
+        a PH delivery — the apology-only and 2+ day refund branches are both
+        preempted (client case log CS-2601-0131 handles it the same way).
+        """
+        result = state['result']
+        if not ph_delivery or not rate_refs or result.get('recommendation') or result.get('referral') or result.get('conflicts'):
+            return
+        if state.get('category') != 'late':
+            return
+        guide = next((c for c in result['evidence'] if c['key'] == 'policy' and c['status'] == 'found'), None)
+        delivery = next((c for c in result['evidence'] if c['key'] == 'delivery' and c['status'] == 'found'), None)
+        order = result.get('order')
+        if not guide or not guide['citations'] or not delivery or not order or not delivery['citations'] or not order['citations']:
+            return
+        facts = dict(delivery['facts'])
+        if facts.get('Recorded outcome') != 'DELIVERED':
+            return
+        try:
+            delivered = datetime.fromisoformat(facts['Recorded delivery time (timezone unverified)']).date()
+        except (TypeError, ValueError, KeyError):
+            return
+        # [integrity] the rate gate and the delivery record must agree on the date.
+        if ph_delivery.get('date') != delivered.isoformat():
+            return
+        # [cite] the rule's authority is the rate card (guide: "no standard delivery
+        # on PH (rate card)") and the MOM calendar, both inside rate_refs.
+        result['recommendation'] = {'action': 'Reject', 'amount_sgd': None,
+            'summary': 'Reject the late-delivery claim: the delivery date is a Singapore public holiday, when the rate card offers no standard delivery. Offer the customer the next working day.',
+            'rationale': "The recorded delivery date falls on a public holiday and the rate card excludes standard delivery on public holidays (Express PH rate = 2x standard), so the standard late-delivery refund does not apply and no refund amount is computed.",
+            'approval_required': False, 'approver': None,
+            'citations': list(dict.fromkeys(delivery['citations'] + order['citations'] + rate_refs))}
+        # [honest] a resolution was found, so the pending-resolution abstention
+        # must not stay behind it (issue #61).
+        result['abstention'] = None
 
     def assess_late(state, guide_verified, rate_fee, rate_refs):
         """Only recommend the guide's apology where both dates and late flag agree."""
