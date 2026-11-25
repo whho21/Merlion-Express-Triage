@@ -8,7 +8,7 @@ import mysql.connector
 
 
 TOWN_ZONES = {
-    "ANG MO KIO": "Central",
+    "ANG MO KIO": "North-East",
     "BEDOK": "East",
     "BISHAN": "Central",
     "BUKIT BATOK": "West",
