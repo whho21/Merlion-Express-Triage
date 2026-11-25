@@ -62,7 +62,7 @@ CATEGORY_RULES = [
     ("where_is_parcel", BARE_NON_RECEIPT_RE),
     ("cod_wrong", re.compile(r"\bCOD\b", re.I)),
     ("late", re.compile(r"\blate\b", re.I)),
-    ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b", re.I | re.S)),
+    ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b|\b(?:damaged?|crushed|smashed|torn|broken)\b", re.I | re.S)),
 ]
 CATEGORIES = [name for name, _ in CATEGORY_RULES] + ["unclassified"]
 
