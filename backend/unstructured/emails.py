@@ -25,6 +25,21 @@ PARSER_VERSION = "emails-1.0"
 REQUIRED_HEADERS = ("From", "To", "Date", "Subject")
 HEADER_RE = re.compile(r"^([A-Za-z-]+):[ \t]*(.*)$")
 
+# [rule] issue #112 follow-up: 'never/not received' must name the parcel. Emails
+# about a missing apology, refund, reply or confirmation email are not delivery
+# complaints, so the phrase is constrained to a parcel object. Both word orders
+# occur: 'never received my parcel' and 'Parcel not received'. A subject that is
+# only 'Not received' is still a non-receipt claim (BARE_NON_RECEIPT_RE).
+_PARCEL_NOUN = r"(?:parcels?|packages?|packs?|orders?|items?|deliver(?:y|ies)|goods|shipments?)"
+_RECEIVE_PHRASE = r"(?:(?:never|not)\s+received|did(?:n't| not)\s+receive)"
+NON_RECEIPT_RE = re.compile(
+    rf"\b{_RECEIVE_PHRASE}\s+(?:(?:my|the|a|an|our|any)\s+)?(?:{_PARCEL_NOUN}|anything|it|them)\b"
+    rf"|\b(?:{_PARCEL_NOUN}|it|them)(?:\s+#?\d{{5}})?(?:\s*[:,]\s*|\s+)"
+    rf"(?:(?:was|were|has|have)\s+)?(?:never|not)\s+(?:been\s+)?received\b",
+    re.I)
+BARE_NON_RECEIPT_RE = re.compile(
+    r"^\s*(?:(?:never|not)\s+received|did(?:n't| not)\s+receive)\s*$", re.I)
+
 # Checked against the subject first, then the body. First match wins.
 CATEGORY_RULES = [
     ("compliment", re.compile(r"\bcompliment", re.I)),
@@ -32,14 +47,19 @@ CATEGORY_RULES = [
     ("missing_item", re.compile(r"\bmissing\b", re.I)),
     ("where_is_parcel", re.compile(r"\bwhere is my (?:parcel|order)\b|\bIN_TRANSIT\b", re.I)),
     # [rule] guide row 'parcel not received': the case log also phrases
-    # non-delivery as 'has not arrived', 'never came', 'did not receive' and
-    # 'delivery failed' (issue #61: orders 30561, 24952, 25939), and customers
-    # write 'never received' (issue #112, scenario TS-19, order V1-20401). Kept
-    # before cod_wrong/late so an explicit non-delivery claim is not outranked;
-    # the COD/late rules still win when they alone match.
+    # non-delivery as 'has not arrived', 'never came' and 'delivery failed'
+    # (issue #61: orders 30561, 24952, 25939), and customers write 'never
+    # received' (issue #112, scenario TS-19, order V1-20401). Kept before
+    # cod_wrong/late so an explicit non-delivery claim is not outranked; the
+    # COD/late rules still win when they alone match.
     ("where_is_parcel", re.compile(
-        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come|received)|did(?:n't| not) receive"
-        r"|not received|delivery failed|failed delivery|not delivered)\b", re.I)),
+        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come)"
+        r"|delivery failed|failed delivery|not delivered)\b", re.I)),
+    # [rule] issue #112 follow-up: the receive phrase only counts with a parcel
+    # object, so refund/reply/apology emails are not filed as delivery complaints.
+    ("where_is_parcel", NON_RECEIPT_RE),
+    # [rule] a bare 'Not received' subject is still a non-receipt complaint.
+    ("where_is_parcel", BARE_NON_RECEIPT_RE),
     ("cod_wrong", re.compile(r"\bCOD\b", re.I)),
     ("late", re.compile(r"\blate\b", re.I)),
     ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b", re.I | re.S)),

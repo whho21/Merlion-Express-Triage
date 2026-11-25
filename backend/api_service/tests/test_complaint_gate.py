@@ -73,6 +73,25 @@ class GatePredicateTests(unittest.TestCase):
                      'Was my parcel thrown over the gate? Order 21523.'):
             self.assertEqual(lookup_gate(text), 'proceed', text)
 
+    def test_never_received_is_a_complaint_not_a_lookup(self):
+        # [rule] issue #112 (Dev C half): a non-receipt claim proceeds even when
+        # the same email names the driver, which is otherwise a lookup word.
+        for text in ('I never received my parcel, order V1-20401',
+                     'My order V1-20401 shows as delivered yesterday, but I never received it.',
+                     'Parcel not received. Order 20095.',
+                     'Order 20095: not received'):
+            self.assertEqual(lookup_gate(text), 'proceed', text)
+
+    def test_non_parcel_receive_phrases_stay_uncertain(self):
+        # [rule] issue #112 follow-up: a missing apology, reply or invoice is not
+        # a parcel claim, so the optional model gate decides instead of a false
+        # deterministic proceed. 'refund' remains problem content (Q40a).
+        for text in ('I never received a confirmation email for order 20095',
+                     'I have not received an invoice for order 20095',
+                     'I did not receive a reply about order 20095'):
+            self.assertEqual(lookup_gate(text), 'uncertain', text)
+        self.assertEqual(lookup_gate('I never received the refund for order 20095'), 'proceed')
+
     def test_real_complaint_email_opening_where_is_parcel_still_proceeds(self):
         # The real 33131 email opens with the question but closes with a statement,
         # so the bare-question pattern must not match it.
@@ -212,6 +231,38 @@ class GateEndToEndTests(unittest.TestCase):
             '/api/complaints',
             json={'email_text': 'My parcel is late, order 20095'}).json()
         self.assertNotEqual(result['status'], 'refused')
+
+    def test_never_received_email_triages_end_to_end(self):
+        # [rule] issue #112 regression: the full TS-19 email names the driver but
+        # is a non-receipt complaint; the deterministic gate must proceed without
+        # a model call, then resolve V1-20401.
+        email = (
+            "From: sim.wei.ming@outlook.com\n"
+            "To: support@merlionexpress.sg\n"
+            "Date: Wed, 08 Oct 2025 09:12:00 +0800\n"
+            "Subject: Parcel left outside the door, never received\n\n"
+            "My order V1-20401 shows as delivered yesterday, but I never received it. I was home the whole\n"
+            "afternoon and nobody knocked. The driver's note says the parcel was left outside my door, yet the slip\n"
+            "also carries a signature. Nobody in my flat signed for anything.\n\n"
+            "Sim Wei Ming\n82113646\nBlk 335 Clementi Ave 3 #12-250\n")
+
+        class NonReceiptProvider(Provider):
+            def resolve(self, text):
+                self.calls += 1
+                return {'status': 'found', 'source_version': 'batch1', 'received_date': '2025-10-08',
+                        'candidates': [{'system_version': 'v1', 'order_id': 20401, 'created': '2025-09-30',
+                                        'citation': {'type': 'sql', 'source_id': 'sql:orders', 'ref': 'orders',
+                                                     'locator': 'order:row',
+                                                     'record_key': {'system_version': 'v1', 'order_id': 20401}}}]}
+
+        fake = mock.Mock(side_effect=AssertionError('the deterministic gate must not call the model'))
+        with mock.patch('backend.api_service.service.gate_llm.enquiry_or_complaint', fake):
+            with TestClient(create_app(NonReceiptProvider(), str(Path(self.tmp.name) / 'n.db'))) as client:
+                result = client.post('/api/complaints', json={'email_text': email}).json()
+        fake.assert_not_called()
+        self.assertNotEqual(result['status'], 'refused')
+        self.assertEqual(result['complaint']['category'], 'where_is_parcel')
+        self.assertEqual((result['order']['system_version'], result['order']['order_id']), ('v1', 20401))
 
     def test_clarification_reply_still_triages(self):
         import tempfile  # noqa: F401

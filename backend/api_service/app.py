@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from backend.unstructured.emails import classify
+from backend.unstructured.emails import NON_RECEIPT_RE, classify
 from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
 from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
@@ -790,7 +790,12 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         state = initial(body.email_text, provider, timeout, calls, sid, body.email_date,
                         out_dir=getattr(evidence_service, 'out_dir', None))
         # [rule] customer non-receipt claim drives the client Q29 trace path.
-        state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
+        # [rule] issue #112: the claim needs a parcel object (NON_RECEIPT_RE), so
+        # a missing invoice or reply does not trigger a trace.
+        state['nonreceipt_claim'] = bool(
+            re.search(r"\b(?:never arrived|never came|has not arrived|hasn't arrived)\b",
+                      body.email_text, re.I)
+            or NON_RECEIPT_RE.search(body.email_text))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
         account = account_in(body.email_text)

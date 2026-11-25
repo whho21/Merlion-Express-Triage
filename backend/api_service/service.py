@@ -13,7 +13,7 @@ import time
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
-from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
+from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, NON_RECEIPT_RE, classify
 from .claims import safe_claims
 from . import client_rules
 from . import gate as gate_llm
@@ -322,9 +322,11 @@ BARE_QUESTION_RE = re.compile(r"\?\s*[!.\s]*$", re.I)  # text closes on a questi
 # status/location question over an order reference is an enquiry; customer agents use
 # the order system for those. Problem content always beats punctuation: a question
 # that states a problem (never arrived, refund, damage ...) is a complaint and proceeds.
+# [rule] issue #112: 'never/not received' is checked with a parcel object
+# (NON_RECEIPT_RE) so 'I never received an invoice' stays an enquiry.
 PROBLEM_RE = re.compile(
     r"\b(?:wrong (?:address|block)|missing|has(?:n't| not) arrived|never (?:came|arrived|come)"
-    r"|did(?:n't| not) receive|not received|delivery failed|failed delivery|not delivered"
+    r"|delivery failed|failed delivery|not delivered"
     r"|COD|late|thr(?:ew|own)|damag|broke|crush|torn|wet|soak|lost|refund|smash|dent)\b", re.I)
 
 
@@ -342,7 +344,7 @@ def lookup_gate(text):
         return 'proceed'
     if safe_claims(text)[0]:
         return 'proceed'
-    if PROBLEM_RE.search(text or ''):
+    if PROBLEM_RE.search(text or '') or NON_RECEIPT_RE.search(text or ''):
         return 'proceed'
     if LOOKUP_REQUEST_RE.search(text or ''):
         return 'refuse'
