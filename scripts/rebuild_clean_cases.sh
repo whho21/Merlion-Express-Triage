@@ -41,6 +41,9 @@ fi
 
 cd "$ROOT"
 
+echo '== preflight: corporate email artifact =='
+"$PYTHON" database/populate_clean_corporate.py --check "${ARGS[@]}"
+
 echo '== 1/4 load_clean_cases.py (full rebuild; clears enrichment) =='
 "$PYTHON" database/load_clean_cases.py "${ARGS[@]}"
 

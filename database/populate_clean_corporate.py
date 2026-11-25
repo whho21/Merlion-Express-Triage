@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import mysql.connector
 
@@ -13,6 +14,7 @@ import mysql.connector
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EMAILS_PATH = ROOT / "output" / "unstructured" / "emails.jsonl"
 CORPORATE_RE = re.compile(r"MERL-C-\d{4}", re.I)
+SINGAPORE = ZoneInfo("Asia/Singapore")
 
 
 def parse_args():
@@ -29,6 +31,11 @@ def parse_args():
         type=Path,
         default=DEFAULT_EMAILS_PATH,
         help="Path to the generated emails.jsonl file.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Validate the generated email file without modifying MySQL.",
     )
     return parser.parse_args()
 
@@ -66,6 +73,11 @@ def load_corporate_emails(path):
                 or not isinstance(record.get("order_numbers"), list)
                 or len(record["order_numbers"]) != 1
                 or not isinstance(record.get("received_at"), str)
+                or not isinstance(record.get("sender"), str)
+                or (
+                    record.get("system_hint") is not None
+                    and record.get("system_hint") not in {"v1", "v2"}
+                )
                 or not isinstance(
                     record.get("source_id") or record.get("ref"), str
                 )
@@ -80,7 +92,10 @@ def load_corporate_emails(path):
                     f"Invalid order reference on line {line_number}"
                 ) from exc
             try:
-                received_on = datetime.fromisoformat(record["received_at"]).date()
+                received_at = datetime.fromisoformat(record["received_at"])
+                if received_at.tzinfo is None:
+                    raise ValueError("received_at has no timezone")
+                received_on = received_at.astimezone(SINGAPORE).date()
             except ValueError as exc:
                 raise ValueError(
                     f"Invalid received_at on line {line_number}"
@@ -89,7 +104,9 @@ def load_corporate_emails(path):
                 {
                     "account": account.upper(),
                     "order_id": order_id,
+                    "system_hint": record.get("system_hint"),
                     "received_on": received_on,
+                    "sender": record["sender"].strip().casefold(),
                     "email_ref": str(record.get("source_id") or record["ref"]),
                 }
             )
@@ -105,6 +122,12 @@ def match_corporate_emails(cases, email_links):
             opened_on = case.get("opened_on")
             if (
                 case.get("order_id") == email_link["order_id"]
+                and email_link["sender"] in case.get("contacts", set())
+                and (
+                    email_link.get("system_hint") is None
+                    or case.get("system_version")
+                    == email_link["system_hint"]
+                )
                 and opened_on is not None
                 and timedelta(0)
                 <= opened_on - email_link["received_on"]
@@ -132,18 +155,25 @@ def enrich_review_flags(value, match):
     if match is None:
         return flags, "unchanged"
 
-    note_account = flags.get("corporate_account")
-    if note_account is not None and not isinstance(note_account, str):
-        raise ValueError("corporate_account review flag must be a string or null")
+    if flags.get("corporate_account_source") == "conflict":
+        candidates = flags.get("corporate_account_candidates")
+        if not isinstance(candidates, list) or not all(
+            isinstance(candidate, str) for candidate in candidates
+        ):
+            raise ValueError("corporate account conflict candidates must be strings")
+        prior_accounts = {candidate.upper() for candidate in candidates}
+    else:
+        account = flags.get("corporate_account")
+        if account is not None and not isinstance(account, str):
+            raise ValueError("corporate_account review flag must be a string or null")
+        prior_accounts = {account.upper()} if account else set()
+
     accounts = sorted(match["accounts"])
-    if len(accounts) != 1 or (
-        note_account is not None and note_account.upper() not in accounts
-    ):
+    candidates = sorted(prior_accounts | set(accounts))
+    if len(accounts) != 1 or len(candidates) != 1:
         flags["corporate_account"] = None
         flags["corporate_account_source"] = "conflict"
-        flags["corporate_account_candidates"] = sorted(
-            set(accounts + ([note_account.upper()] if note_account else []))
-        )
+        flags["corporate_account_candidates"] = candidates
         return flags, "conflict"
 
     flags["corporate_account"] = accounts[0]
@@ -156,6 +186,10 @@ def enrich_review_flags(value, match):
 def main():
     args = parse_args()
     email_links = load_corporate_emails(args.emails)
+    if args.check:
+        print(f"Corporate email links valid: {len(email_links)}")
+        return
+
     connection = mysql.connector.connect(
         host=args.host,
         port=args.port,
@@ -169,11 +203,36 @@ def main():
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT case_id, case_no, opened_on, order_id, review_flags
-            FROM clean_cases
+            SELECT c.case_id, c.case_no, c.opened_on, c.system_version,
+                   c.order_id, c.review_flags,
+                   JSON_UNQUOTE(
+                       JSON_EXTRACT(r.raw_values, '$.\"Contact\".value')
+                   ) AS contact
+            FROM clean_cases c
+            JOIN clean_case_members m ON m.case_id = c.case_id
+            JOIN raw_case_log r ON r.raw_case_id = m.raw_case_id
             """
         )
-        cases = cursor.fetchall()
+        cases_by_id = {}
+        for row in cursor.fetchall():
+            case = cases_by_id.setdefault(
+                row["case_id"],
+                {
+                    key: row[key]
+                    for key in (
+                        "case_id",
+                        "case_no",
+                        "opened_on",
+                        "system_version",
+                        "order_id",
+                        "review_flags",
+                    )
+                },
+            )
+            case.setdefault("contacts", set())
+            if isinstance(row["contact"], str) and row["contact"].strip():
+                case["contacts"].add(row["contact"].strip().casefold())
+        cases = list(cases_by_id.values())
         matches, unresolved = match_corporate_emails(cases, email_links)
         linked = 0
         conflicts = 0

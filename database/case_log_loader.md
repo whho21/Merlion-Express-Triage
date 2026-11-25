@@ -187,7 +187,8 @@ always follow it, in this order:
 2. `populate_clean_zones.py` — client Q03/Q26: reporting zones from the
    delivery-address town.
 3. `populate_clean_corporate.py` — client Q16: corporate accounts from complaint
-   emails, linked to clean cases by exact order and same/next-day case opening.
+   emails, linked to clean cases by exact order, email sender/contact, optional
+   V1/V2 hint, and same/next-day case opening in Singapore time.
 4. `populate_clean_identity.py` — client Q18: driver attribution from the
    latest delivery, not the hand-typed case-log `Driver` column.
 
@@ -216,6 +217,8 @@ unset merlion_db_password
 **Expected output (baseline numbers):**
 
 ```text
+== preflight: corporate email artifact ==
+Corporate email links valid: 11
 == 1/4 load_clean_cases.py (full rebuild; clears enrichment) ==
 Rule version: case-clean-v0.1
 raw_case_log: 505
