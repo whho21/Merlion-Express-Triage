@@ -481,6 +481,7 @@ from the workbook.
 
 ```bash
 .venv/bin/python database/populate_clean_zones.py --database merlion_express
+.venv/bin/python database/populate_clean_corporate.py --database merlion_express
 .venv/bin/python database/populate_clean_identity.py --database merlion_express
 ```
 

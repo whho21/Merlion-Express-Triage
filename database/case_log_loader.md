@@ -180,19 +180,22 @@ mapped source rows: 505
 
 `load_clean_cases.py` resets the cleaned cases on every run (PR26 review P1):
 order identity, reporting zones and driver attribution are recomputed from the
-raw workbook alone, dropping the address-town zones and the delivery-backed
-driver enrichment — and the weekly views then show `Unknown` for almost every
-complaint. Two enrichment steps must therefore always follow the loader, in
-this order:
+raw workbook alone, dropping the address-town zones, the email-backed corporate
+accounts and the delivery-backed driver enrichment — and the weekly views then
+show `Unknown` for almost every complaint. Three enrichment steps must
+therefore always follow the loader, in this order:
 
 1. `load_clean_cases.py` — full rebuild (the loader).
 2. `populate_clean_zones.py` — client Q03/Q26: reporting zones from the
    delivery-address town.
-3. `populate_clean_identity.py` — client Q18: driver attribution from the
+3. `populate_clean_corporate.py` — client Q16: corporate accounts from complaint
+   emails, linked to clean cases by exact order, email sender/contact, optional
+   V1/V2 hint, and same/next-day case opening in Singapore time.
+4. `populate_clean_identity.py` — client Q18: driver attribution from the
    latest delivery, not the hand-typed case-log `Driver` column.
 
 `scripts/rebuild_clean_cases.sh` (macOS/Linux/WSL) and
-`scripts\rebuild_clean_cases.ps1` (Windows PowerShell) run the three steps
+`scripts\rebuild_clean_cases.ps1` (Windows PowerShell) run all four steps
 together and finish with the data health check
 (`database/check_clean_data.py`). Connection settings are read from
 `CAPSTONE_DB_*` in `.env` when no arguments are given; explicit arguments
@@ -227,16 +230,23 @@ unset merlion_db_password
 **Expected output (baseline numbers):**
 
 ```text
-== 1/3 load_clean_cases.py (full rebuild; clears enrichment) ==
+== preflight: corporate email artifact ==
+Corporate email links valid: 11
+== 1/4 load_clean_cases.py (full rebuild; clears enrichment) ==
 Rule version: case-clean-v0.1
 raw_case_log: 505
 clean_cases: 500
 clean_case_members: 505
 mapped source rows: 505
-== 2/3 populate_clean_zones.py (client Q03/Q26 address-town zones) ==
+== 2/4 populate_clean_zones.py (client Q03/Q26 address-town zones) ==
 Address zones populated: 40
 Address zones unresolved: 5
-== 3/3 populate_clean_identity.py (client Q18 delivery-backed drivers) ==
+== 3/4 populate_clean_corporate.py (client Q16 email-backed accounts) ==
+Corporate email links read: 11
+Corporate clean-case rows linked: 15
+Corporate clean-case conflicts: 0
+Corporate emails unresolved: 0
+== 4/4 populate_clean_identity.py (client Q18 delivery-backed drivers) ==
 Driver rows updated: 405
 Resolved clean-case drivers: 462
 Unresolved clean-case drivers: 38
@@ -250,7 +260,7 @@ Data check passed.
 known unknowns from the data quality report — they stay Unknown on purpose
 (client Q26/Q30: keep unknowns visible, never invent an attribution). If the
 driver unresolved count is far higher, the delivery tables were not loaded
-before step 3.
+before step 4.
 
 Both scripts exit non-zero when any step fails or the final check fails; the
 checker prints `[FAIL]` lines with fix hints (which populate script to run),

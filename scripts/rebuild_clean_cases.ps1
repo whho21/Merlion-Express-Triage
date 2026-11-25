@@ -2,10 +2,11 @@
 # end to end in the supported order, then verify with database/check_clean_data.py.
 #
 #   1. load_clean_cases.py        - full rebuild; wipes all enrichment on every run
-#                                   (PR26 review P1), so the two enrichment steps
+#                                   (PR26 review P1), so the three enrichment steps
 #                                   below must always follow it.
 #   2. populate_clean_zones.py    - client Q03/Q26: address-town reporting zones.
-#   3. populate_clean_identity.py - client Q18: driver attribution from the latest
+#   3. populate_clean_corporate.py - client Q16: email-backed corporate accounts.
+#   4. populate_clean_identity.py - client Q18: driver attribution from the latest
 #                                   delivery, not the hand-typed case log.
 #
 # Connection settings: pass the same flags the Python scripts take, or set none and
@@ -48,15 +49,23 @@ if ($args.Count -eq 0) {
 
 Set-Location -LiteralPath $Root
 
-Write-Host '== 1/3 load_clean_cases.py (full rebuild; clears enrichment) =='
+Write-Host '== preflight: corporate email artifact =='
+& $Python database/populate_clean_corporate.py --check @RebuildArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host '== 1/4 load_clean_cases.py (full rebuild; clears enrichment) =='
 & $Python database/load_clean_cases.py @RebuildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host '== 2/3 populate_clean_zones.py (client Q03/Q26 address-town zones) =='
+Write-Host '== 2/4 populate_clean_zones.py (client Q03/Q26 address-town zones) =='
 & $Python database/populate_clean_zones.py @RebuildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host '== 3/3 populate_clean_identity.py (client Q18 delivery-backed drivers) =='
+Write-Host '== 3/4 populate_clean_corporate.py (client Q16 email-backed accounts) =='
+& $Python database/populate_clean_corporate.py @RebuildArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host '== 4/4 populate_clean_identity.py (client Q18 delivery-backed drivers) =='
 & $Python database/populate_clean_identity.py @RebuildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

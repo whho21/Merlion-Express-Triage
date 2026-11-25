@@ -2,10 +2,11 @@
 # Rebuild the cleaned case log end to end in the supported order:
 #
 #   1. load_clean_cases.py        — full rebuild; wipes all enrichment on every run
-#                                  (PR26 review P1), so the two enrichment steps
+#                                  (PR26 review P1), so the three enrichment steps
 #                                  below must always follow it.
 #   2. populate_clean_zones.py    — client Q03/Q26: address-town reporting zones.
-#   3. populate_clean_identity.py — client Q18: driver attribution from the
+#   3. populate_clean_corporate.py — client Q16: email-backed corporate accounts.
+#   4. populate_clean_identity.py — client Q18: driver attribution from the
 #                                  latest delivery, not the hand-typed case log.
 #
 # Connection settings: pass the same flags the Python scripts take, or set none
@@ -40,13 +41,19 @@ fi
 
 cd "$ROOT"
 
-echo '== 1/3 load_clean_cases.py (full rebuild; clears enrichment) =='
+echo '== preflight: corporate email artifact =='
+"$PYTHON" database/populate_clean_corporate.py --check "${ARGS[@]}"
+
+echo '== 1/4 load_clean_cases.py (full rebuild; clears enrichment) =='
 "$PYTHON" database/load_clean_cases.py "${ARGS[@]}"
 
-echo '== 2/3 populate_clean_zones.py (client Q03/Q26 address-town zones) =='
+echo '== 2/4 populate_clean_zones.py (client Q03/Q26 address-town zones) =='
 "$PYTHON" database/populate_clean_zones.py "${ARGS[@]}"
 
-echo '== 3/3 populate_clean_identity.py (client Q18 delivery-backed drivers) =='
+echo '== 3/4 populate_clean_corporate.py (client Q16 email-backed accounts) =='
+"$PYTHON" database/populate_clean_corporate.py "${ARGS[@]}"
+
+echo '== 4/4 populate_clean_identity.py (client Q18 delivery-backed drivers) =='
 "$PYTHON" database/populate_clean_identity.py "${ARGS[@]}"
 
 echo '== verification (database/check_clean_data.py: counts, enrichment, weekly views) =='
