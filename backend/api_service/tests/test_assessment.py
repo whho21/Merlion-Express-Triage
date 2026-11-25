@@ -189,6 +189,29 @@ def test_trace_pod_on_file_rejects_and_offers_pod_copy(tmp_path):
         assert result['abstention']['reason'] == 'The available records do not establish a supported resolution.'
 
 
+def test_lost_order_is_referred_never_priced(tmp_path):
+    # [rule] client Q43-4: an order recorded LOST is referred to the client's
+    # team — the guide's LOST options need declared value and a receipt, which
+    # are not in the data, so no voucher/refund amount is proposed.
+    class LostProvider(Provider):
+        def resolve(self, text):
+            data = super().resolve(text)
+            for candidate in data['candidates']:
+                candidate.update(status='LOST', promised_date='2026-02-02')
+            return data
+    with TestClient(create_app(LostProvider(), str(tmp_path / 'lost.db'), evidence_service=Evidence())) as client:
+        result = client.post('/api/complaints', json={'email_text': 'I never received order 12345'}).json()
+        selected = client.post('/api/sessions/' + result['session_id'] + '/messages',
+                               json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        referral = selected['referral']
+        assert referral is not None and selected['recommendation'] is None
+        assert 'LOST' in referral['summary']
+        # [cite] the confirmed client answer is the authority for the referral.
+        assert 'client:Q43' in [c['source_id'] for c in selected['citations']]
+        # [honest] a resolution was found; the pending-resolution abstention is cleared.
+        assert selected['abstention'] is None
+
+
 def test_late_refund_needs_verified_rate_and_approval(tmp_path, monkeypatch):
     from decimal import Decimal
     import backend.api_service.app as app_module

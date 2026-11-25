@@ -12,8 +12,9 @@ def test_default_path_cites_the_pinned_rules():
     assert citation['ref'] == 'backend/api_service/client_rules.xlsx'
     assert citation['locator'] == 'sheet:Client Q&A|row:18'
     assert citation['label'] == 'Client Q17'
-    for rule, row in [('Q14', 15), ('Q16', 17), ('Q29', 30)]:
+    for rule, row in [('Q14', 15), ('Q16', 17), ('Q29', 30), ('Q43', 44)]:
         assert client_rules.citation(rule)['locator'] == f'sheet:Client Q&A|row:{row}'
+        assert client_rules.citation(rule)['label'] == f'Client {rule}'
 
 
 def test_env_path_parameterises_the_workbook(tmp_path, monkeypatch):
