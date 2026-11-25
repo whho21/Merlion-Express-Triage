@@ -32,7 +32,7 @@ def mark(ok: bool, message: str) -> None:
 
 
 def note(message: str) -> None:
-    print(f"[❗️❗️] {message}", flush=True)
+    print(f"[❗️] {message}", flush=True)
 
 
 def info(message: str) -> None:

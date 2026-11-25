@@ -58,8 +58,10 @@ done
 # instead of blocking startup.
 for package in faiss numpy; do
   if ! "$PYTHON" -c "import $package" 2>/dev/null; then
-    printf '[❗️❗️] %s not installed — semantic retrieval disabled, search falls back to keyword ranking (optional: .venv/bin/python -m pip install -r backend/unstructured/requirements.txt)\n' "$package" >&2
+    printf '[❗️] %s not installed — semantic retrieval disabled, search falls back to keyword ranking (optional: .venv/bin/python -m pip install -r backend/unstructured/requirements.txt)\n' "$package" >&2
   fi
 done
 
-exec "$PYTHON" "$SCRIPT_DIR/start_services.py" "$@"
+# Default to live SQL-backed data. An explicit --frontend-mode from the caller
+# wins, because argparse keeps the last occurrence (e.g. --frontend-mode demo).
+exec "$PYTHON" "$SCRIPT_DIR/start_services.py" --frontend-mode live "$@"

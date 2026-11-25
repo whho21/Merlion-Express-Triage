@@ -69,5 +69,7 @@ foreach ($Package in @('faiss', 'numpy')) {
     }
 }
 
-& $ProjectPython (Join-Path $PSScriptRoot 'start_services.py') @args
+# Default to live SQL-backed data. An explicit --frontend-mode from the caller
+# wins, because argparse keeps the last occurrence (e.g. --frontend-mode demo).
+& $ProjectPython (Join-Path $PSScriptRoot 'start_services.py') '--frontend-mode' 'live' @args
 exit $LASTEXITCODE

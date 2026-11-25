@@ -35,7 +35,7 @@ class LauncherTests(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(services.main(['--skip-mysql', '--no-frontend']), 1)
                 self.assertIn("-m pip install -r backend/api_service/requirements.txt", output.getvalue())
-                self.assertIn("[❗️❗️] From the project root", output.getvalue())
+                self.assertIn("[❌] From the project root", output.getvalue())
                 launch.assert_not_called()
                 compose.assert_not_called()
                 self.assertFalse((Path(folder) / 'output').exists())
