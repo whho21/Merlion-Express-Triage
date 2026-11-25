@@ -88,6 +88,22 @@ class CategoryAndFieldTests(unittest.TestCase):
         r = parse("Parcel left outside the door, never received", body)
         self.assertEqual((r["category"], r["order_numbers"], r["system_hint"]), ("where_is_parcel", ["20401"], "v1"))
 
+    # [rule] issue #112 follow-up: the receive phrase needs a parcel object, so a
+    # missing apology, refund, reply or confirmation email is not a delivery claim.
+    def test_non_receipt_phrase_needs_a_parcel_object(self):
+        for text in ("Parcel not received. Order 20095.",
+                     "Order 20095: not received",
+                     "I did not receive my parcel, order 20095",
+                     "I have not received it."):
+            self.assertEqual(parse("Hello", text)["category"], "where_is_parcel", text)
+        self.assertEqual(parse("Not received", "Order 20095.")["category"], "where_is_parcel")
+        self.assertEqual(parse("Hello", "The parcel was late and I never received an apology")["category"], "late")
+        for text in ("I never received a confirmation email for order 20095",
+                     "I have not received an invoice for order 20095",
+                     "I never received the refund for order 20095",
+                     "I did not receive a reply about order 20095"):
+            self.assertEqual(parse("Hello", text)["category"], "unclassified", text)
+
     def test_cod_and_late_still_win_over_their_own_phrasing(self):
         self.assertEqual(parse("Hello", "wrong COD, nobody called me about it")["category"], "cod_wrong")
         self.assertEqual(parse("Hello", "The parcel is very late")["category"], "late")

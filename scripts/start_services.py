@@ -28,11 +28,15 @@ HTTP = build_opener(ProxyHandler({}))  # Loopback probes must never use an exter
 
 
 def mark(ok: bool, message: str) -> None:
-    print(f"[{'✅' if ok else ' '}] {message}", flush=True)
+    print(f"[{'✅' if ok else '❌ '}] {message}", flush=True)
 
 
 def note(message: str) -> None:
-    print(f"[⚠️ ] {message}", flush=True)
+    print(f"[❗️❗️] {message}", flush=True)
+
+
+def info(message: str) -> None:
+    print(f"[ ℹ️  ] {message}", flush=True)
 
 
 def port_number(value: str) -> int:
@@ -116,9 +120,12 @@ def local_mysql_running() -> bool:
 def preflight(args) -> bool:
     checks = []
 
-    def check(ok, message):
+    def check(ok, message, *, informational=False):
         checks.append(ok)
-        mark(ok, message)
+        if informational:
+            info(message)
+        else:
+            mark(ok, message)
 
     check(sys.version_info >= (3, 11), "Python 3.11+ (3.13 recommended)")
     check(sys.prefix != sys.base_prefix, "Project virtual environment selected")
@@ -155,8 +162,8 @@ def preflight(args) -> bool:
     if not args.skip_mysql:
         if args.mysql_mode != "docker" and local_mysql_running():
             args._mysql_backend = "local"
-            check(True, "Existing MySQL responding on 127.0.0.1:3306; Docker not required")
-            note("Reusing the existing server without restarting it. Authentication/schema checks remain in the database setup guide.")
+            check(True, "Existing MySQL responding on 127.0.0.1:3306; Docker not required", informational=True)
+            info("Reusing the existing server without restarting it. Authentication/schema checks remain in the database setup guide.")
         elif args.mysql_mode == "local":
             check(False, "Local MySQL not responding on 127.0.0.1:3306")
             note("Start your local MySQL service, then rerun startup. Docker is not required in local mode.")
@@ -374,7 +381,7 @@ def main(argv=None) -> int:
         print("\nStopping app processes...", flush=True)
         return 0
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        print(f"[ ] {exc}", file=sys.stderr, flush=True)
+        print(f"[❌ ] {exc}", file=sys.stderr, flush=True)
         return 1
     finally:
         for child in reversed(children):
@@ -384,7 +391,7 @@ def main(argv=None) -> int:
                 note("Could not fully stop one owned process; inspect this launch's logs/processes.")
         if not args.skip_mysql:
             if getattr(args, "_mysql_backend", "docker") == "local":
-                note("Existing MySQL is left running; manage it with your local database tools.")
+                info("Existing MySQL is left running; manage it with your local database tools.")
             else:
                 note("Docker MySQL is not stopped by this launcher. To stop it if running: docker compose stop mysql")
 
