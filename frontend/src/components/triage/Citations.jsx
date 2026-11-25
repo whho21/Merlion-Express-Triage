@@ -36,7 +36,10 @@ export function CitationRefs({ ids }) {
     event.preventDefault();
     const target = document.getElementById(`cite-${n}`);
     if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // The source list sits in a fold in the case panel: open it first.
+    const fold = target.closest('details');
+    if (fold) fold.open = true;
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     target.focus({ preventScroll: true });
   }
 

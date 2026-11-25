@@ -6,6 +6,8 @@
 **Topic**: D task 4 — connect the React UI to C's complaint/session API; apply `John_2026-11-17-Jeffrey-api-mock-profiles.md`
 **Branch**: `feature/d-connect-api`
 
+> **Status (22 Nov):** ✅ Implemented — items 1–8 shipped in [PR #19](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/19) (merged 18 Nov) and verified on live data; weekly went live on 22 Nov, and the still-open follow-ups (health-based readiness, POST deduplication) are tracked in the [API catalog §8](../02-Design/api-catalog_v1.1.md#8-contract-decisions-still-to-confirm).
+
 ## Scope
 
 Implements C's handoff items 1–8 and API catalog v0.9.1 §3 and §7 in `frontend/`.
@@ -30,7 +32,7 @@ C's launcher (`scripts/start_services.py`) is unchanged. Its demo mode sets `VIT
 | Headless Chromium, 28 checks; real-API cases use responses copied from `backend/api_service/models.py` / `service.py` shapes | **28/28 pass**, 0 console errors (demo journeys incl. no-order reply and body failure; live refusal, clarification reply, 503 → Retry repeats the same request, identity-only selection body, 200+failed with/without Retry, `email_text`-only submit, recovery, weekly Not connected with no request; weekly list-retry sequence, nulls shown as "—", stale clearing, same-week retry, empty week list) |
 | Unused variables/imports (TypeScript `--noUnusedLocals`) | 0 |
 | `npm run lint`, `build:demo`, `build:live` with the project's own toolchain | Pass on Jeffrey's laptop (18 Nov, before PR #19) |
-| Live check against C's running FastAPI (two terminals) | Pass (17–18 Nov): default provider journeys before PR #19; real-SQL journeys in the [19 Nov handoff](Jeffrey_2026-11-19-real-sql-verification.md) |
+| Live check against C's running FastAPI (two terminals) | Pass (17–18 Nov): default provider journeys before PR #19; real-SQL journeys in the [19 Nov handoff](../03-Handoffs/Jeffrey_2026-11-19-real-sql-verification.md) |
 
 ## Remaining
 
@@ -43,4 +45,4 @@ C's launcher (`scripts/start_services.py`) is unchanged. Its demo mode sets `VIT
 
 - **John (C):** review API behaviour and the `.gitignore` exception.
 - **Wai Hong (E):** the live journeys above can join the shared runner once B's provider returns real candidates.
-- **Jeffrey (D):** done — PR #19 merged 18 Nov; follow-up items moved to the [19 Nov handoff](Jeffrey_2026-11-19-real-sql-verification.md).
+- **Jeffrey (D):** done — PR #19 merged 18 Nov; follow-up items moved to the [19 Nov handoff](../03-Handoffs/Jeffrey_2026-11-19-real-sql-verification.md).

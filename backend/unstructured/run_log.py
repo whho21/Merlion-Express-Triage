@@ -64,7 +64,8 @@ HOW_MADE = [
      "One line per photo: OK, partial or failed, and which file the result went to."),
     ("index/ (search index)", "python -m backend.unstructured.build_index",
      "emails.jsonl + policy_chunks.jsonl",
-     "Hides names and addresses, then builds the search index with a free local model. No paid AI."),
+     "Hides names and addresses, then builds the search index. Default: the online model with the team key "
+     "(only new or changed pieces are sent). With no key: a free local model."),
 ]
 
 # Files the app's evidence cards fingerprint before they show a POD or Resolution Guide answer
@@ -73,8 +74,10 @@ APP_READS = ["pod_records.jsonl", "image_manifest.json", "policy_chunks.jsonl", 
 
 # The only words the page may copy from a log: the labels A's code writes. Taken from the code where it has a
 # constant, so a version bump needs no change here. A label that is not listed is shown as "other".
+# "answer" = the API's answer phrasing (backend/api_service/answer.py, 22 Nov) and "guardrail" = its intent gate
+# (backend/api_service/gate.py); both write to the same spend log.
 KNOWN_TOOLS = frozenset({"extract_images", "build_index", "pod_extract", "ratecard_extract", "embed_index",
-                         "embed_query", "search_emails", "search_policy"})
+                         "embed_query", "search_emails", "search_policy", "answer", "guardrail"})
 KNOWN_MODELS = frozenset(llm.PRICES_USD_PER_MTOK) | {"local-tfidf-chargram-v1"}  # local_embed.MODEL_NAME (needs numpy)
 KNOWN_VERSIONS = frozenset({emails.PARSER_VERSION, policy.PARSER_VERSION, pod.PROMPT_VERSION, ratecard.PROMPT_VERSION})
 KNOWN_STATUSES = frozenset({"ok", "partial", "failed", "found", "not_found", "ambiguous"})
@@ -227,6 +230,7 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
     ingest_files = _list(ingest.get("files"))
     image_files = _list(images.get("files"))
     index_runs = [r for r in spend if r.get("tool") == "build_index"]
+    index_cost = sum(_num(r.get("est_cost_usd")) or 0 for r in index_runs)
     image_runs = [r for r in spend if r.get("tool") == "extract_images"]
     paid_image_runs = [r for r in image_runs if (_num(r.get("paid_calls")) or 0) > 0]
     image_cost = sum(_num(r.get("est_cost_usd")) or 0 for r in image_runs)
@@ -267,7 +271,8 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
                              "included above"),
         "image_manifest.json": ("—", images_when, f"{len(image_files)} lines", "free"),
         "index/ (search index)": (f"`{index_model}`", index_when,
-                                  f"rebuilt {len(index_runs)} times", "free"),
+                                  f"rebuilt {len(index_runs)} times",
+                                  f"US${index_cost:.4f} for all builds (local builds are free)" if index_cost else "free"),
     }
 
     lines = [
@@ -345,7 +350,10 @@ def build(out_dir: Path, now: Optional[datetime] = None) -> str:
         lines.append("| — | — | — | 0 | 0 | 0 | 0 | 0 |")
     lines += ["", f"**Total: US${total:.4f} of the US${TEAM_BUDGET_USD:.0f} team budget "
                   f"({total / TEAM_BUDGET_USD * 100:.2f}%).** Shared record: `docs/04-Testing_Evals/api_spend.md`.",
-              "`build_index` shows one \"paid call\" per run, but it uses the free local model, so it costs nothing."]
+              "`build_index` with the local model shows one \"paid call\" per run but costs nothing; `embed_query` rows "
+              "are search queries sent to the paid model (from `ask`, the evals or the search tools), a few tokens each.",
+              "This table reads only this laptop's own spend log. Build this page on the laptop that made the paid "
+              "photo reads (Developer A's), or the total will show too low."]
 
     lines += ["", "## 4. Tool activity (every search, lookup and photo read)", ""]
     tools: Dict[str, List[Dict[str, Any]]] = {}

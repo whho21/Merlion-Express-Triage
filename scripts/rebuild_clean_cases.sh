@@ -56,32 +56,5 @@ echo '== 3/4 populate_clean_corporate.py (client Q16 email-backed accounts) =='
 echo '== 4/4 populate_clean_identity.py (client Q18 delivery-backed drivers) =='
 "$PYTHON" database/populate_clean_identity.py "${ARGS[@]}"
 
-echo '== verification =='
-"$PYTHON" - "${ARGS[@]}" <<'PY'
-import sys
-import mysql.connector
-
-opts = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-connection = mysql.connector.connect(
-    host=opts['--host'], port=int(opts['--port']), user=opts['--user'],
-    password=opts['--password'], database=opts['--database'], charset='utf8mb4')
-cursor = connection.cursor()
-for label, sql in (
-    ('row counts', "SELECT 'clean_cases', COUNT(*) FROM clean_cases UNION ALL "
-                   "SELECT 'clean_case_members', COUNT(*) FROM clean_case_members"),
-    ('order identity', "SELECT COALESCE(order_link_status, 'NULL'), COUNT(*) FROM clean_cases "
-                       "GROUP BY order_link_status ORDER BY 2 DESC"),
-    ('zones (expect ~5 unresolved)', "SELECT COALESCE(reporting_zone, 'NULL'), COUNT(*) FROM clean_cases "
-                                     "WHERE reporting_zone IS NULL OR zone_status = 'address_town_resolved' "
-                                     "GROUP BY reporting_zone"),
-    ('drivers (38 unresolved is the report baseline)', "SELECT COALESCE(driver_link_status, 'NULL'), COUNT(*) "
-                                                       "FROM clean_cases GROUP BY driver_link_status"),
-):
-    print('--', label)
-    cursor.execute(sql)
-    for row in cursor.fetchall():
-        print('  ', ' | '.join(str(value) for value in row))
-connection.close()
-PY
-
-echo 'Done. Unknown drivers should be a small minority (report baseline: 38), not most cases.'
+echo '== verification (database/check_clean_data.py: counts, enrichment, weekly views) =='
+"$PYTHON" database/check_clean_data.py "${ARGS[@]}"

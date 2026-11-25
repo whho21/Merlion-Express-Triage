@@ -7,7 +7,8 @@ Each text becomes a TF-IDF vector over hashed features:
 Sublinear term frequency, IDF fitted on the indexed corpus, L2-normalised, so FAISS inner product = cosine.
 
 What it is NOT: a language model. It does not know that "smashed" means "damaged" unless the words or their
-pieces overlap. The OpenAI embedding backend (llm.embed_texts) does; switch with A_EMBED_MODEL when credit returns.
+pieces overlap. The OpenAI embedding backend (llm.embed_texts) does, and is the default since 24 Nov when the team key
+is set; this local model is the free offline fallback (no key, or A_EMBED_MODEL=local-tfidf-chargram-v1).
 The fitted IDF is saved next to the index (local_embed.npz) so queries use exactly the same transform.
 """
 from __future__ import annotations

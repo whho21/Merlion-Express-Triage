@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.unstructured.emails import parse_email_file, parse_email_text
+from backend.unstructured.emails import classify, parse_email_file, parse_email_text
 
 
 def make_email(subject, body, sender="someone.test@example.com", date="Mon, 02 Mar 2026 13:14:00 +0800"):
@@ -76,6 +76,33 @@ class CategoryAndFieldTests(unittest.TestCase):
                      "Delivery failed... nobody called me to rearrange.",
                      "It was marked delivered but I did not receive it."):
             self.assertEqual(parse(text, text)["category"], "where_is_parcel", text)
+
+    # [rule] issue #112 (scenario TS-19): "I never received my parcel" is a
+    # non-receipt complaint, not an enquiry. Before the fix it fell through to
+    # 'unclassified' and the Q40a gate could refuse a genuine complaint.
+    def test_never_received_is_where_is_parcel(self):
+        self.assertEqual(classify("", "I never received my parcel, order V1-20401"), "where_is_parcel")
+        body = ("My order V1-20401 shows as delivered yesterday, but I never received it. I was home the whole "
+                "afternoon and nobody knocked. The driver's note says the parcel was left outside my door, yet the slip "
+                "also carries a signature. Nobody in my flat signed for anything.")
+        r = parse("Parcel left outside the door, never received", body)
+        self.assertEqual((r["category"], r["order_numbers"], r["system_hint"]), ("where_is_parcel", ["20401"], "v1"))
+
+    # [rule] issue #112 follow-up: the receive phrase needs a parcel object, so a
+    # missing apology, refund, reply or confirmation email is not a delivery claim.
+    def test_non_receipt_phrase_needs_a_parcel_object(self):
+        for text in ("Parcel not received. Order 20095.",
+                     "Order 20095: not received",
+                     "I did not receive my parcel, order 20095",
+                     "I have not received it."):
+            self.assertEqual(parse("Hello", text)["category"], "where_is_parcel", text)
+        self.assertEqual(parse("Not received", "Order 20095.")["category"], "where_is_parcel")
+        self.assertEqual(parse("Hello", "The parcel was late and I never received an apology")["category"], "late")
+        for text in ("I never received a confirmation email for order 20095",
+                     "I have not received an invoice for order 20095",
+                     "I never received the refund for order 20095",
+                     "I did not receive a reply about order 20095"):
+            self.assertEqual(parse("Hello", text)["category"], "unclassified", text)
 
     def test_cod_and_late_still_win_over_their_own_phrasing(self):
         self.assertEqual(parse("Hello", "wrong COD, nobody called me about it")["category"], "cod_wrong")

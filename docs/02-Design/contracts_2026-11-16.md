@@ -1,20 +1,20 @@
 # Technical contracts
 
-**Updated:** 16 Nov 2026. **Status:** Proposed minimum interfaces; C/John coordinates agreement by 17 Nov. These contracts are not implemented or frozen merely because they are documented. Supply versioned synthetic examples and executable checks as each interface lands.
+**Updated:** 16 Nov 2026; status reviewed 22 Nov 2026. **Status:** ✅ The interfaces below are agreed and implemented in the live backend; only the marked 🚧 items remain open. Supply versioned synthetic examples and executable checks as each interface lands.
 
-| Boundary | Producer / owner | Consumer / reviewer | Minimum contract |
-|---|---|---|---|
-| POD/rate extraction | A/Ralph | B/Jenn Fang, C/John | Stable source ID/hash, original file locator, fields, candidate identity, uncertainty, processing version/status/error |
-| Cleaned data and candidates | B/Jenn Fang | C/John | Composite system_version/order_id, distinct event IDs, candidate evidence, raw/normalised timestamps and assumptions |
-| SQL/GPS/image tools | B; A supplies image extraction | C | Validated inputs; found/not_found/ambiguous/partial/failed; cited rows/files; safe retryable/nonretryable errors |
-| Chunking/embedding/indexing and email/policy retrieval | A/Ralph | C; D reviews business relevance; E runs cases | Source-aware boundaries/overlap, source/date/system metadata, embedding/index version/cache, query/filter/ranking behaviour and cited original locators; missing guide remains unavailable |
-| Complaint/session HTTP | C/John | D/Jeffrey, E/Wai Hong | Request/session IDs; workflow state, candidates/clarification, evidence/conflicts, recommendation or abstention, citations, safe errors |
-| Weekly summary | B computes; C exposes | D/E | Reporting boundaries/timezone, complaint source/dedup/attribution definitions, driver/zone totals and unknown attribution |
-| Session persistence | C | D/E verify | Stable session ID, messages/clarification/evidence references, workflow state; follow-up and restart recovery; isolation between sessions |
-| Telemetry | C defines; A/B/C emit | E verifies | Linked request/tool events, latency, model/tokens/cost, errors and safe source references; avoid double counting extraction |
-| Eval runner/cases | C supplies starter; E maintains; all contribute | Each case owner, C reviews | Case ID/category/owner, synthetic input or local-only fixture path, expected fields/content/refusal/sources, pass/fail and diagnostic component |
+| Boundary | Producer / owner | Consumer / reviewer | Minimum contract | Status |
+|---|---|---|---|---|
+| POD/rate extraction | A/Ralph | B/Jenn Fang, C/John | Stable source ID/hash, original file locator, fields, candidate identity, uncertainty, processing version/status/error | ✅ Implemented (80/80 SQL-validated records) |
+| Cleaned data and candidates | B/Jenn Fang | C/John | Composite system_version/order_id, distinct event IDs, candidate evidence, raw/normalised timestamps and assumptions | ✅ Implemented (loaders verified; 505 raw → 500 canonical) |
+| SQL/GPS/image tools | B; A supplies image extraction | C | Validated inputs; found/not_found/ambiguous/partial/failed; cited rows/files; safe retryable/nonretryable errors | ✅ Implemented (TOOL-05–09 live) |
+| Chunking/embedding/indexing and email/policy retrieval | A/Ralph | C; D reviews business relevance; E runs cases | Source-aware boundaries/overlap, source/date/system metadata, embedding/index version/cache, query/filter/ranking behaviour and cited original locators; missing guide remains unavailable | ✅ Implemented (FAISS hybrid index live; local embeddings) |
+| Complaint/session HTTP | C/John | D/Jeffrey, E/Wai Hong | Request/session IDs; workflow state, candidates/clarification, evidence/conflicts, recommendation or abstention, citations, safe errors | ✅ Implemented and verified live |
+| Weekly summary | B computes; C exposes | D/E | Reporting boundaries/timezone, complaint source/dedup/attribution definitions, driver/zone totals and unknown attribution | ✅ Implemented with B's confirmed definitions |
+| Session persistence | C | D/E verify | Stable session ID, messages/clarification/evidence references, workflow state; follow-up and restart recovery; isolation between sessions | ✅ Implemented, restart recovery verified on live data |
+| Telemetry | C defines; A/B/C emit | E verifies | Linked request/tool events, latency, model/tokens/cost, errors and safe source references; avoid double counting extraction | 🚧 Request/tool logs and answer-spend logging live; cross-owner daily-spend consolidation pending |
+| Eval runner/cases | C supplies starter; E maintains; all contribute | Each case owner, C reviews | Case ID/category/owner, synthetic input or local-only fixture path, expected fields/content/refusal/sources, pass/fail and diagnostic component | ✅ 26-case golden set + pytest suite; B's six cases outstanding |
 
-Route paths and concrete JSON schemas remain to be agreed, rather than guessed by the frontend. C provides normal, ambiguous, unavailable-source, refusal and error fixtures plus the first runnable API call. D implements React against those examples; E builds checks from them. Generic source_system/order_no API aliases must explicitly map to system_version/order_id.
+Route paths and JSON schemas are agreed and implemented per the table; C provided normal, ambiguous, unavailable-source, refusal and error fixtures plus the first runnable API call, D implements React against them, and E builds checks from them. Generic `source_system`/`order_no` API aliases must explicitly map to `system_version`/`order_id`.
 
 ## Common result and provenance rules
 
@@ -30,9 +30,9 @@ Route paths and concrete JSON schemas remain to be agreed, rather than guessed b
 Producer and consumer review a synthetic example and failure case, record the agreed version, then link their PR and actual check results in `docs/03-Handoffs/`. E's first runner increment should execute five cases from C's starter; a 200 response alone is not a pass. Every owner fixes failures in their own component. Jeffrey contributes business scenarios/relevance review; Wai Hong owns runner implementation and consolidated results, not all expected-answer definitions. A/B/C validate source facts, identity and policy expectations.
 ---
 
-## A — Extraction records, search results and citations (agreed at the 17 Nov sync)
+## A — Extraction records, search results and citations (agreed at the 17 Nov sync; ✅ implemented)
 
-**Proposed by:** Ralph (Developer A). **Status:** **agreed by B (Jenn) and C (John) at the 17 Nov, 2 PM sync.**
+**Proposed by:** Ralph (Developer A). **Status:** **agreed by B (Jenn) and C (John) at the 17 Nov, 2 PM sync; implemented in `backend/unstructured/` and consumed live by C's complaint service.**
 Later changes go through a PR with a note here. Section 4 matches the email parser in `backend/unstructured/` (16 Nov).
 **Consumers:** **B (Jenn)** — `get_pod` and `get_rate` read A's POD and rate-card files through A's `pod.find_pod` and
 `ratecard.lookup_rate` (team plan v0.5 §4 B; B task 6). **C (John)** — `search_emails` / `search_policy`, calls B's
@@ -40,7 +40,7 @@ tools, and checks final-answer citations. Agreed 17 Nov: A's records stay files 
 loading them into MySQL is a later, optional item.
 All samples are **synthetic**: no client data.
 
-### 1. Citation (shared by every A tool)
+### 1. Citation (shared by every A tool) — ✅ implemented
 
 Follows the team plan's citation shape, with A's locators filled in.
 
@@ -61,7 +61,7 @@ Follows the team plan's citation shape, with A's locators filled in.
 | `document` (email) | `email:<file stem>` | email path | `header:<name>` or `body:char:<start>-<end>` |
 | `document` (policy) | `policy:<workbook stem>:resolution_guide` | workbook path | `sheet:Resolution Guide\|row:<n>` (guide arrived as an Excel tab, 16 Nov) |
 
-### 2. POD extraction record (A produces, B reads for get_pod)
+### 2. POD extraction record (A produces, B reads for get_pod) — ✅ implemented
 
 Built by `python -m backend.unstructured.extract_images` → `output/unstructured/pod_records.jsonl` (git-ignored,
 unmasked). Synthetic sample:
@@ -116,7 +116,7 @@ Rules:
   call failed — `extraction.error` says why). Every image gets a record and an `image_manifest.json` entry.
 - `pod.find_pod(records, source_system, order_id)` returns `not_found` for a v2 order — a v1 card is never reused (T-A05).
 
-### 3. Rate card record (A produces, B reads for get_rate)
+### 3. Rate card record (A produces, B reads for get_rate) — ✅ implemented
 
 Built by the same command → `output/unstructured/rate_cards.jsonl`. Synthetic prices:
 
@@ -149,12 +149,13 @@ Built by the same command → `output/unstructured/rate_cards.jsonl`. Synthetic 
   `3-10kg`, 25 kg → `10-25kg`. Over 25 kg or ≤ 0 → `not_found` with the reason (quoted by hand) (T-A16).
 - **Q08:** every order is standard delivery (note on every result). CBD-ERP surcharge (CBD postal district and
   07:30–19:00) and public holidays (SG calendar) are not applied here — whoever builds the quote adds them.
+  *(22 Nov: applied in `backend/api_service/rates.py` with citations.)*
 - **Q03:** `zone` may be a price row ("East / North-East") or an ops zone ("North-East", "East", "North", "West",
   "Central", "Sentosa", "Jurong Island"); the ops zone comes from the town in the delivery address (B).
 - `found` → `data: {price, currency, gst_included: false, band, price_zone, zone_input, boundary_rule,
   applied_retrospectively, notes, citation}`; the citation locator is `row:<zone>/col:<band>`.
 
-### 4. Email record (A produces → C consumes via `search_emails`)
+### 4. Email record (A produces → C consumes via `search_emails`) — ✅ implemented
 
 Built by `python -m backend.unstructured.ingest` → `output/unstructured/emails.jsonl` (git-ignored). **Unmasked**
 (John, 16 Nov: A extracts everything; B/C/D mask). Synthetic sample:
@@ -217,7 +218,7 @@ Email category → guide rule: `late` → Late delivery · `where_is_parcel` →
 missing · `corporate` (any MERL-C-* account) → Corporate account. `compliment` has no rule. The "Case Log" tab is
 B's and is not read by A. `.xlsx` (guide tab), `.md`/`.txt`/`.csv` are parsed; other formats → `UNSUPPORTED_FORMAT`.
 
-### 5. A's tool results (common envelope from the team plan)
+### 5. A's tool results (common envelope from the team plan) — ✅ implemented, hybrid default live
 
 `search_policy(query="", effective_date=None, *, category=None)` and `search_emails(query, order_number=None)`
 return the envelope below. `category` (added 17 Nov, optional) returns that complaint type's guide row directly;
@@ -244,8 +245,8 @@ return the envelope below. `category` (added 17 Nov, optional) returns that comp
 `keyword (fallback: <CODE>)`, `category`, `order_filter`, `all_rules`). Vector side = embeddings of guarded text
 (`masking.privacy_guard`: contact details, street addresses and names removed; PR #13 review) in
 FAISS, chunks + citations in SQLite (`vector_index.py`, handoff `Ralph_2026-11-17-vector-index.md`). Embedding model
-today: `local-tfidf-chargram-v1` (numpy, offline; the API key has no credit); `text-embedding-3-small` via
-`A_EMBED_MODEL` when credit returns. If it is
+today: `text-embedding-3-small` (default since 24 Nov when the team key is set; team decision: search runs
+online); `local-tfidf-chargram-v1` (numpy, offline) when there is no key or `A_EMBED_MODEL=local-tfidf-chargram-v1`. If it is
 unavailable (`NO_FAISS`, `INDEX_MISSING`, `INDEX_STALE`, `INDEX_CORRUPT`, `EMBED_<HTTP code>`), hybrid falls back to keyword and says
 so; `mode="vector"` returns `failed` with that code. Hit shapes and citations below are the same in every mode.
 
@@ -253,10 +254,10 @@ Code: `backend/unstructured/search.py`. Each `search_emails` hit:
 `{text, score, category, is_complaint, received_at, order_numbers, citation}` where `citation.locator` =
 `body:char:<a>-<b>` and `body[a:b] == text` exactly. Each `search_policy` hit: `{text, score, heading, fields,
 guide_version, authority, citation}`. Measurements: keyword vs vector vs hybrid (hybrid chosen) in
-`docs/03-Handoffs/Ralph_2026-11-17-vector-index.md`; the earlier keyword-only measurement in
-`docs/03-Handoffs/Ralph_2026-11-17-guide-and-client-answers.md`.
+`docs/Archive/Ralph_2026-11-17-vector-index.md`; the earlier keyword-only measurement in
+`docs/Archive/Ralph_2026-11-17-guide-and-client-answers.md`.
 
-### 6. A's telemetry lines (draft until C's shared telemetry contract)
+### 6. A's telemetry lines (draft until C's shared telemetry contract) — ✅ implemented
 
 One JSON line per call in `output/unstructured/telemetry.jsonl`. Never prompt, query, image or answer text.
 
@@ -274,4 +275,5 @@ One JSON line per call in `output/unstructured/telemetry.jsonl`. Never prompt, q
 3. C: `locator` precise enough for the final-answer citation check. **Agreed 17 Nov (format accepted as is).**
 4. ~~All: where does masking happen?~~ **Decided 16 Nov (John): not in A. A returns everything unmasked; B/C/D
    mask.** Proposed 17 Nov: C masks **before** the AI model sees the text, reusing A's `masking.py` (PDPA question
-   likely at the demo). **C to confirm in writing.**
+   likely at the demo). **✅ Confirmed in implementation: `masking.privacy_guard` masks chunk/query text before
+   embedding and the API masks model context (`backend/api_service/answer.py`).**

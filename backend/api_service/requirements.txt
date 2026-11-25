@@ -4,3 +4,5 @@ pydantic==2.14.3
 uvicorn==0.54.0
 # TOOL-05 live structured provider (backend/api_service/sql_provider.py)
 mysql-connector-python==9.5.0
+# database/*.md case-log loaders (load_case_log.py reads the CS workbook; start.sh checks it)
+openpyxl==3.1.5

@@ -13,9 +13,10 @@ import time
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
-from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, classify
+from backend.unstructured.emails import DRIVER_RE, ORDER_RE, BLOCK_BEFORE_RE, NON_RECEIPT_RE, classify
 from .claims import safe_claims
 from . import client_rules
+from . import gate as gate_llm
 # Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 from uuid import uuid4
 
@@ -313,20 +314,58 @@ def case_identity_mismatch(provider, timeout, calls, order_id, customer):
 # an order-system lookup, not a triage case. Vague complaints without lookup
 # phrasing stay in the clarification flow — no false refusals.
 LOOKUP_REQUEST_RE = re.compile(
-    r"\b(?:address|driver|recipient|details|information|parcel details|order details)\b", re.I)
+    r"\b(?:address|driver|recipient|details|information|parcel details|order details|status)\b", re.I)
+
+
+BARE_QUESTION_RE = re.compile(r"\?\s*[!.\s]*$", re.I)  # text closes on a question: the enquiry form
+# [rule] client ruling 24 Nov (Q40a follow-up): only complaint emails triage. A bare
+# status/location question over an order reference is an enquiry; customer agents use
+# the order system for those. Problem content always beats punctuation: a question
+# that states a problem (never arrived, refund, damage ...) is a complaint and proceeds.
+# [rule] issue #112: 'never/not received' is checked with a parcel object
+# (NON_RECEIPT_RE) so 'I never received an invoice' stays an enquiry.
+PROBLEM_RE = re.compile(
+    r"\b(?:wrong (?:address|block)|missing|has(?:n't| not) arrived|never (?:came|arrived|come)"
+    r"|delivery failed|failed delivery|not delivered"
+    r"|COD|late|thr(?:ew|own)|damag|broke|crush|torn|wet|soak|lost|refund|smash|dent)\b", re.I)
+
+
+def lookup_gate(text):
+    """Q40a tri-state gate: 'refuse' | 'proceed' | 'uncertain'.
+
+    'uncertain' marks lookups the keyword stage cannot decide (e.g. "has my order
+    20095 arrived?"); the caller may then ask the optional LLM intent gate.
+    Decision order is by evidential weight: claims and problem vocabulary are a
+    complaint whatever the punctuation; a bare question over recognised complaint
+    vocabulary (e.g. "Where is my parcel for order 21475?") is an enquiry and is
+    refused here, without waiting for the model — fail safe against misuse.
+    """
+    if not order_references(text):
+        return 'proceed'
+    if safe_claims(text)[0]:
+        return 'proceed'
+    if PROBLEM_RE.search(text or '') or NON_RECEIPT_RE.search(text or ''):
+        return 'proceed'
+    if LOOKUP_REQUEST_RE.search(text or ''):
+        return 'refuse'
+    if BARE_QUESTION_RE.search(text or ''):
+        # [guard] fail safe (client Q40a): any bare status/location question over an
+        # order reference is an enquiry, recognized complaint vocabulary or not
+        # ("Where is my parcel ...?" and "Has my order ... arrived yet?" alike).
+        # Refused here, without a model call, so the guardrail holds with no key.
+        return 'refuse'
+    category = classify('', text)
+    if category not in ('unclassified', 'compliment'):
+        return 'proceed'
+    return 'uncertain'
 
 
 def is_order_lookup_request(text):
     """Q40a gate predicate: order reference present, no complaint content, and the
     text asks for order details rather than reporting a problem."""
-    if not order_references(text):
-        return False
-    category = classify('', text)
-    if category not in ('unclassified', 'compliment'):
-        return False
-    if safe_claims(text)[0]:
-        return False
-    return bool(LOOKUP_REQUEST_RE.search(text or ''))
+    # [guard] keyword-only stage: only explicit detail words refuse here; the
+    # 'uncertain' bucket is left to the optional LLM gate, which fails open.
+    return lookup_gate(text) == 'refuse'
 
 
 def order_references(text):
@@ -348,7 +387,7 @@ def order_references(text):
     return {number: sorted(versions) for number, versions in refs.items()}
 
 
-def initial(text, provider, timeout, calls, session_id=None, effective_date=None):
+def initial(text, provider, timeout, calls, session_id=None, effective_date=None, out_dir=None):
     # [guard] the email's own Date header and any supplied date must agree; the
     # cutoff is always a real, non-future Singapore calendar date (issue #44).
     supplied_date = complaint_date(text)
@@ -393,7 +432,21 @@ def initial(text, provider, timeout, calls, session_id=None, effective_date=None
         # [rule] client Q40a: the assistant serves complaints only. An order-detail
         # request with no complaint content is refused and pointed at the order
         # system, citing the client's answer (issue #61 item 1).
-        if is_order_lookup_request(text):
+        gate = lookup_gate(text)
+        if gate == 'uncertain':
+            # [guard] the keyword stage cannot decide; ask the optional LLM intent
+            # gate on privacy-guarded text inside the bounded, timed call pool.
+            class GateCall:
+                def resolve(self, _):
+                    return gate_llm.enquiry_or_complaint(text, out_dir=out_dir)
+            try:
+                # [trace] the bounded pool logs this call (tool=guardrail) with status and latency.
+                decision = calls.resolve(GateCall(), '', timeout, tool='guardrail')
+            except DependencyError:
+                decision = None  # [honest] fail open: an unavailable gate never refuses a possible complaint
+            if decision == 'ENQUIRY':
+                gate = 'refuse'
+        if gate == 'refuse':
             result.status = 'refused'
             result.guardrail = {'code': 'NON_COMPLAINT_LOOKUP', 'pii_masked': []}
             result.abstention = {'reason': 'The assistant is for complaints only. For order details, please use the order system.'}

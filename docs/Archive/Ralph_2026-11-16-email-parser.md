@@ -4,6 +4,8 @@
 **Date-Timestamp**: 2026-11-16 (SGT)
 **Topic**: Task 4 — complaint-email and policy/guide parsing
 
+> **Status (22 Nov):** ✅ Implemented — the parser, ingest command and per-file manifest are live on the real package, the Resolution Guide arrived and is parsed, and personal-name masking landed via `masking.privacy_guard` (see the 17 Nov handoffs).
+
 ## Scope
 
 - `backend/unstructured/` — email parser, policy/guide parser and an ingest command with a per-file manifest.
@@ -23,9 +25,11 @@
 ## Remaining
 
 - `.pdf` / `.xlsx` / `.docx` guide formats are not parsed yet (visible `UNSUPPORTED_FORMAT`). Add one when the guide
-  arrives and we know its format.
+  arrives and we know its format. *(22 Nov: done for the guide's `.xlsx` format via the standard-library reader;
+  other formats keep the visible `UNSUPPORTED_FORMAT` outcome.)*
 - Masking now sits with B/C/D. Names inside free text are not caught by `masking.py` rules (none seen in the
-  90 emails, but POD `received_by` has names), so the guardrail must check names too.
+  90 emails, but POD `received_by` has names), so the guardrail must check names too. *(22 Nov: done —
+  `masking.privacy_guard` adds names and street addresses; see the 17 Nov vector-index handoff.)*
 - ~~`search_emails` / `search_policy` (task 7) and POD / rate-card extraction (task 5) not started.~~ Built later
   on 16 Nov — see `Ralph_2026-11-16-A-tools-evidence-limits.md`.
 

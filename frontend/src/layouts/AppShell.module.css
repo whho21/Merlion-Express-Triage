@@ -129,3 +129,79 @@
     padding: var(--space-4);
   }
 }
+
+/* Recent cases (triage only): switch between saved sessions in one click */
+.recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.recentTitle {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #b9d0d4;
+  padding: var(--space-1) 0;
+}
+
+.recentList {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.recentItem {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 0.06);
+  color: #e8f1f2;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.recentItem:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.recentItem:disabled {
+  cursor: default;
+}
+
+.recentActive {
+  border-color: #7fc1cc;
+  background: rgb(127 193 204 / 0.16);
+}
+
+.recentOrder {
+  font-weight: 650;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.recentMeta {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #b9d0d4;
+}
+
+.recentBadge {
+  font-weight: 600;
+  color: #e8f1f2;
+}

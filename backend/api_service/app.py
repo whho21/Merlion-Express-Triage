@@ -15,13 +15,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from backend.unstructured.emails import classify
+from backend.unstructured.emails import NON_RECEIPT_RE, classify
 from .claims import age_disagrees, claimed_order_date, display_status, safe_claims
 from .corporate import account_in, apply_escalation, month_of, valid_history
 from .evidence import EvidenceService
 from .rates import gather_rate
 from .rates import CENT
-from .answer import PHRASES, select_answer
+from .answer import PHRASES, select_answer, describe_gps
 from .client_rules import citation as client_citation
 from . import gps
 from .models import ComplaintRequest, ComplaintResult, MessageRequest, WeeklyResult
@@ -247,6 +247,11 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         except DependencyError:
             outcome = {'status': 'failed', 'summary': 'GPS could not be checked in time or is unavailable.', 'citations': []}
         gps_card = {'key': 'gps', 'title': 'GPS', 'status': outcome['status'], 'summary': outcome['summary'], 'facts': outcome.get('facts', []), 'citations': []}
+        if outcome.get('gps'):
+            # Chart data: each ping's distance from the closest recorded ping (gps.closest_ping).
+            gps_card.update({k: outcome[k] for k in ('gps', 'deliveredAt', 'deliveredIndex', 'reference', 'note') if k in outcome})
+            # The model words a template around computed slots; the honest caveat stays.
+            gps_card['summary'] = describe_gps(outcome['slots']) + ' ' + outcome['summary']
         for source in outcome['citations']:
             entry = dict(source, n=len(result['citations']) + 1)
             result['citations'].append(entry)
@@ -758,7 +763,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             limitations.append('Structured lookup requires a configured provider.')
         if not getattr(weekly_source, 'available', False):
             limitations.append('Weekly reporting requires the reviewed aggregate source.')
-        local_index_available = getattr(evidence_service, 'local_index_available', None)
+        # A stand-in evidence service (as in tests) may have no index check: report False.
+        index_available = getattr(evidence_service, 'index_available', lambda: False)
         return {
             'request_id': new_id('req'), 'service': 'merlion-express-api', 'status': 'degraded',
             'features': {
@@ -766,7 +772,7 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
                 'weekly': bool(getattr(weekly_source, 'available', False)),
                 'sessions': True,
                 # [honest] optional-feature flag; a configuration signal, not a live probe.
-                'semantic_retrieval': bool(local_index_available and local_index_available()),
+                'semantic_retrieval': bool(index_available()),
             },
             'limitations': limitations,
         }
@@ -780,9 +786,16 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
         sid = new_id('sess')
         request.state.trace['session_id'] = sid
         session_trace.set(sid)
-        state = initial(body.email_text, provider, timeout, calls, sid, body.email_date)
+        # [trace] out_dir lets the optional LLM intent gate record telemetry + spend (catalog §6.1).
+        state = initial(body.email_text, provider, timeout, calls, sid, body.email_date,
+                        out_dir=getattr(evidence_service, 'out_dir', None))
         # [rule] customer non-receipt claim drives the client Q29 trace path.
-        state['nonreceipt_claim'] = bool(re.search(r"\b(?:never received|never arrived|never came|did not receive|didn't receive|has not arrived|hasn't arrived|not received)\b", body.email_text, re.I))
+        # [rule] issue #112: the claim needs a parcel object (NON_RECEIPT_RE), so
+        # a missing invoice or reply does not trigger a trace.
+        state['nonreceipt_claim'] = bool(
+            re.search(r"\b(?:never arrived|never came|has not arrived|hasn't arrived)\b",
+                      body.email_text, re.I)
+            or NON_RECEIPT_RE.search(body.email_text))
         state['category'] = classify('', body.email_text)
         state['result']['complaint']['category'] = state['category']
         account = account_in(body.email_text)
@@ -867,7 +880,8 @@ def create_app(provider=None, db_path=None, timeout=5, evidence_service=None, we
             return state['result']
         if state.get('source_version') is None and not body.selected_candidate and body.message:
             if order_references(body.message):
-                updated = initial(body.message, provider, timeout, calls, session_id, state.get('effective_date'))
+                updated = initial(body.message, provider, timeout, calls, session_id, state.get('effective_date'),
+                                  out_dir=getattr(evidence_service, 'out_dir', None))
                 updated['nonreceipt_claim'] = state.get('nonreceipt_claim', False)
                 updated['category'] = state['category']
                 updated['result']['complaint']['category'] = state['category']

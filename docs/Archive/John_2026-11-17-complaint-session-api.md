@@ -7,7 +7,7 @@
     - Jeffrey Kong (D — UI integration)
     - Ho Wai Hong (E — evals runner)
 - **Implementation:** HTTP-01 `POST /api/complaints`, HTTP-02 `POST /api/sessions/{session_id}/messages` and HTTP-03 `GET /api/sessions/{session_id}`
-- **Status:** local implementation verified; no commit, PR, deployment or consumer acceptance claimed.
+- **Status:** ✅ implemented, merged as [PR #17](https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express/pull/17), accepted by D and live (see the 22 Nov note under Next actions).
 
 ## Delivered scope
 
