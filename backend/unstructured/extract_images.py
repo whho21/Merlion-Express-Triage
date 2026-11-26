@@ -106,6 +106,7 @@ def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Opt
     entries: List[Dict[str, Any]] = []
     pods: List[Dict[str, Any]] = []
     cards: List[Dict[str, Any]] = []
+    eye_checks = pod.load_eye_checks()  # a person's verified reads, applied per exact scan (sha256)
 
     if only in (None, "pod"):
         for path in images["pod"]:
@@ -118,6 +119,7 @@ def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Opt
                                       file_system=system, file_order_id=order_id, ref=reference, extraction=meta)
             if not m:
                 record["flags"].append("file_name_not_POD_vN_order")
+            pod.apply_eye_checks(record, eye_checks)
             pods.append(record)
             entries.append({"source_id": source_id, "kind": "pod", "ref": record["image_ref"], "sha256": sha,
                             "status": record["status"], "flags": record["flags"], "cache": meta["cache"],
@@ -152,7 +154,8 @@ def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Opt
         "pod": {"images": len(pods), "status": dict(Counter(r["status"] for r in pods)),
                 "all_key_fields_match_sql": sum(1 for r in validated if all(
                     r["validation"]["matches_sql"].get(k) for k in ("order", "delivered_at", "driver", "postal_code"))),
-                "flags": dict(Counter(f.split(":")[0] for r in pods for f in r["flags"]))},
+                "flags": dict(Counter(f.split(":")[0] for r in pods for f in r["flags"])),
+                "eye_checks_applied": sum(len(r.get("eye_checks") or []) for r in pods)},
         "ratecard": {"images": len(cards), "status": dict(Counter(c["status"] for c in cards)),
                      "effective_from": [c.get("effective_from") for c in cards]},
         "calls": dict(ex.counts),

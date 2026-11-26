@@ -108,7 +108,9 @@ Rules:
   `"sql_cod_not_on_card"`; both add `cod_conflict_with_sql` (T-A08: show both values, never pick one).
 - Other flags: `remark_contradicts_signature` ("left outside" but signed), `remark_contradicts_receiver` (remark
   says neighbour, receiver is another ROLE such as mum/front desk — T-A09), `signature_absent_verify_by_eye` (an
-  "absent" signature is never trusted on the model's word: signature `confidence: "medium"`),
+  "absent" signature is never trusted on the model's word: signature `confidence: "medium"`; once a person has looked,
+  `backend/unstructured/eye_checks.json` records the verified reading for that exact scan (sha256) and the record
+  carries `signature.verified_by_eye`, `signature.model_read` and an `eye_checks` list — 26 Nov, `pod:v1:20659`),
   `model_unreadable:<key>`, `order_ref_differs_from_file_name`.
 - A signature means "card signed", not proof of who received it. `received_by.kind` = name/role/blank (T-A10).
   Stored unmasked (B/C/D mask — John, 16 Nov). Committed samples stay synthetic.

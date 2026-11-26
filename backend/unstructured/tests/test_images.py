@@ -106,6 +106,37 @@ class PodTests(unittest.TestCase):
         self.assertIn("signature_absent_verify_by_eye", r["flags"])
         self.assertEqual(r["status"], "ok")  # key fields still fine; the flag carries the doubt
 
+    def test_eye_check_confirms_signature_only_for_the_exact_scan(self):
+        check = {"source_id": "pod:v1:20001", "image_sha256": "0", "field": "signature", "value": "present",
+                 "checked_by": "Tester", "checked_on": "2026-11-26", "note": "one stroke on the line"}
+        r = pod.apply_eye_checks(pod_record({**GOOD_POD, "signature_present": False}, reference()), [check])
+        sig = r["fields"]["signature"]
+        self.assertEqual((sig["value"], sig["confidence"], sig["model_read"], sig["verified_by_eye"]),
+                         ("present", "high", "absent", True))
+        self.assertNotIn("signature_absent_verify_by_eye", r["flags"])
+        self.assertEqual(r["eye_checks"][0]["checked_by"], "Tester")
+        # a different scan (other sha256) or another order keeps the model's read and its flag
+        for other in ({**check, "image_sha256": "1"}, {**check, "source_id": "pod:v1:20002"},
+                      {**check, "field": "received_by"}, {**check, "value": "maybe"}):
+            r = pod.apply_eye_checks(pod_record({**GOOD_POD, "signature_present": False}, reference()), [other])
+            self.assertEqual(r["fields"]["signature"]["value"], "absent")
+            self.assertIn("signature_absent_verify_by_eye", r["flags"])
+            self.assertNotIn("eye_checks", r)
+        # a signature confirmed present still clashes with a "left outside" remark
+        r = pod.apply_eye_checks(pod_record({**GOOD_POD, "signature_present": False,
+                                             "remarks": "left outside door"}, reference()), [check])
+        self.assertIn("remark_contradicts_signature", r["flags"])
+
+    def test_eye_checks_file_lists_only_known_scans(self):
+        checks = pod.load_eye_checks()
+        self.assertTrue(checks)
+        for c in checks:
+            self.assertRegex(c["source_id"], r"^pod:v[12]:\d{5}$")
+            self.assertRegex(c["image_sha256"], r"^[0-9a-f]{64}$")
+            self.assertIn(c["field"], pod.EYE_CHECK_FIELDS)
+            self.assertTrue(c["checked_by"] and c["checked_on"] and c["note"])
+        self.assertEqual(pod.load_eye_checks(Path("does-not-exist.json")), [])
+
     def test_find_pod_never_reuses_v1_card_for_v2(self):
         records = [pod_record(GOOD_POD, reference())]
         self.assertEqual(pod.find_pod(records, "v1", 20001)["status"], "found")
