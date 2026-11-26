@@ -11,13 +11,18 @@ A signature means "card signed", not proof of who received it (T-A09). Records a
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .sqlref import Reference
 
 PROMPT_VERSION = "pod-v1"
+# Human corrections to the model's reads, keyed by the exact scan (sha256). See eye_checks.json.
+EYE_CHECKS_PATH = Path(__file__).with_name("eye_checks.json")
+EYE_CHECK_FIELDS = ("signature",)
 PROMPT = """You are reading a scanned Merlion Express proof-of-delivery card.
 Copy every value EXACTLY as printed or handwritten. Do not correct spelling, do not convert formats,
 do not guess. If a value is missing, blank or unreadable, use null and add its key to "unreadable".
@@ -215,3 +220,42 @@ def find_pod(records: List[Dict[str, Any]], source_system: str, order_id: int) -
     r = hits[0]
     return {"ok": True, "status": "found" if r["status"] == "ok" else "partial", "data": r, "sources": [r["source_id"]],
             "error": None}
+
+
+def load_eye_checks(path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Read the human eye-check list (eye_checks.json next to this file). A missing or damaged file means no checks:
+    the model's own flags then stand, which is the safe side."""
+    path = path or EYE_CHECKS_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    checks = data.get("checks") if isinstance(data, dict) else None
+    return [c for c in (checks or []) if isinstance(c, dict)]
+
+
+def apply_eye_checks(record: Dict[str, Any], checks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Apply a person's verified reading to one POD record. A check counts only when its source_id AND image sha256
+    match this exact scan, its field is one of EYE_CHECK_FIELDS and its value is a known value. The model's original
+    read is kept under fields.<name>.model_read and the check itself under record["eye_checks"], so nothing is
+    silently overwritten. A signature confirmed present by eye is "high" confidence (a person looked) and drops the
+    signature_absent_verify_by_eye flag; the remark-vs-signature check is re-run because the answer changed."""
+    if record.get("status") == "failed" or not record.get("fields"):
+        return record
+    for check in checks:
+        if (check.get("source_id") != record.get("source_id") or check.get("image_sha256") != record.get("image_sha256")
+                or check.get("field") not in EYE_CHECK_FIELDS or check.get("value") not in ("present", "absent")):
+            continue
+        field = record["fields"].get(check["field"]) or {}
+        model_read = field.get("value")
+        record["fields"][check["field"]] = {"value": check["value"], "confidence": "high", "model_read": model_read,
+                                            "verified_by_eye": True}
+        flags = [f for f in record.get("flags", []) if f not in ("signature_absent_verify_by_eye",
+                                                                   "remark_contradicts_signature")]
+        remarks = (record["fields"].get("remarks") or {}).get("value")
+        if check["value"] == "present" and remarks and LEFT_OUTSIDE_RE.search(remarks):
+            flags.append("remark_contradicts_signature")
+        record["flags"] = sorted(set(flags))
+        record.setdefault("eye_checks", []).append({k: check.get(k) for k in
+                                                    ("field", "value", "checked_by", "checked_on", "note")})
+    return record

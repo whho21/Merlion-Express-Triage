@@ -40,7 +40,7 @@ checks the fingerprint of `pod_records.jsonl`, `image_manifest.json`, `policy_ch
 | `cod_conflict_with_sql` | 25 photos | cash on the delivery slip is different from the database |
 | `remark_contradicts_receiver` | 4 photos | the driver's remark and the receiver box disagree |
 | `remark_contradicts_signature` | 7 photos | the driver's remark and the signature box disagree |
-| `signature_absent_verify_by_eye` | 1 photo | the AI saw no signature; a person should check the photo |
+| `signature_absent_verify_by_eye` | 1 photo | the AI saw no signature; a person should check the photo. Checked 26 Nov: POD_v1_20659 does carry a signature stroke, so `eye_checks.json` now records it as present (flag cleared after re-running the extraction from cache, 0 calls) |
 | `SURCHARGE_SIGN_MISSING` | 1 file | a surcharge row was read without its '+' sign; the code treats it as a surcharge from its label (the price itself is right) |
 
 ## 3. AI spend

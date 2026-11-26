@@ -1,0 +1,14 @@
+{
+  "_about": "Human corrections to the AI's image reads (Developer A). Each check names the exact scan by sha256, so it applies only to that file: a replaced or re-scanned image is read afresh and the AI's own flags stay. Only the signature presence can be corrected here; the AI's original read is kept in the record for audit.",
+  "checks": [
+    {
+      "source_id": "pod:v1:20659",
+      "image_sha256": "ff7bb503bda2384584f9b3ef2bbf089a035aabe690e08f4b9d200c81bca21c1b",
+      "field": "signature",
+      "value": "present",
+      "checked_by": "Ralph (Developer A)",
+      "checked_on": "2026-11-26",
+      "note": "A single pen stroke sits on the signature line; the 16 Nov gpt-4o-mini run read the area as empty. Raised by John (Discord, 26 Nov): the parcel-not-received rule could not apply."
+    }
+  ]
+}
