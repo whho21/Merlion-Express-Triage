@@ -1,0 +1,221 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="merlion" name="Complaint triage">
+    <mxGraphModel dx="1300" dy="850" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1380" pageHeight="880" background="#FCFCFC">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" vertex="1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=0;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="0" y="0" width="1380" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="3" parent="1" vertex="1" value="Complaint triage" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=29;fontStyle=1;align=left;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="40" y="20" width="1300" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="4" parent="1" vertex="1" value="One complaint email becomes a cited recommendation for an agent to review." style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=0;align=left;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="40" y="67" width="1300" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="5" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="39.5" y="104.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="6" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="1339.5" y="104.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="7" parent="1" edge="1" source="5" target="6" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8" parent="1" vertex="1" value="CS agent&lt;br&gt;React triage" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#66ABFF;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="43" y="127" width="228" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="9" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="180.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="10" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="801.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="11" parent="1" edge="1" source="9" target="10" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="12" parent="1" vertex="1" value="FastAPI&lt;br&gt;Triage &amp; sessions" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#66ABFF;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="309" y="127" width="228" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="13" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="180.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="14" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="801.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="15" parent="1" edge="1" source="13" target="14" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="16" parent="1" vertex="1" value="MySQL&lt;br&gt;Orders &amp; cases" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#66ABFF;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="576" y="127" width="228" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="17" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="689.5" y="180.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="18" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="689.5" y="801.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="19" parent="1" edge="1" source="17" target="18" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="20" parent="1" vertex="1" value="Evidence tools&lt;br&gt;Guide, POD, GPS &amp; rates" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#66ABFF;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="843" y="127" width="228" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="21" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="956.5" y="180.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="22" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="956.5" y="801.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="23" parent="1" edge="1" source="21" target="22" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="24" parent="1" vertex="1" value="SQLite&lt;br&gt;Saved sessions" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#66ABFF;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=8;">
+          <mxGeometry x="1109" y="127" width="228" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="25" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="1222.5" y="180.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="26" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="1222.5" y="801.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="27" parent="1" edge="1" source="25" target="26" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=none;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="28" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="216.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="29" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="216.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="30" parent="1" edge="1" source="28" target="29" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="31" parent="1" vertex="1" value="Submit complaint email" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="166" y="191" width="248" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="32" parent="1" vertex="1" value="Validate the email date. Refuse prohibited requests or ask for a missing order number. Optional AI assists with uncertain intent or category." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F0C0;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=5;">
+          <mxGeometry x="81" y="239" width="685" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="33" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="317.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="34" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="689.5" y="317.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="35" parent="1" edge="1" source="33" target="34" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="36" parent="1" vertex="1" value="Look up date-eligible orders" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="292" width="249" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="37" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="689.5" y="355.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="38" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="355.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="39" parent="1" edge="1" source="37" target="38" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="40" parent="1" vertex="1" value="Candidate orders" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="330" width="249" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="41" parent="1" vertex="1" value="If several candidates remain, ask the agent to choose and revalidate their selection." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F4D7D7;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=5;">
+          <mxGeometry x="81" y="376" width="685" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="42" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="455.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="43" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="956.5" y="455.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="44" parent="1" edge="1" source="42" target="43" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="45" parent="1" vertex="1" value="Retrieve evidence for the verified order" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="430" width="516" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="46" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="956.5" y="493.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="47" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="493.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="48" parent="1" edge="1" source="46" target="47" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="49" parent="1" vertex="1" value="Source references, evidence and limitations" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="468" width="516" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="50" parent="1" vertex="1" value="Apply the Resolution Guide. Calculate any amount in code and show conflicts, approvals or gaps." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F0C0;strokeColor=#1A1B1C;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=5;">
+          <mxGeometry x="347" y="515" width="686" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="51" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="593.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="52" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="1222.5" y="593.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="53" parent="1" edge="1" source="51" target="52" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="54" parent="1" vertex="1" value="Save case and evidence snapshot" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="568" width="782" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="55" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="630.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="56" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="630.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="57" parent="1" edge="1" source="55" target="56" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="58" parent="1" vertex="1" value="Cited result for agent review" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="166" y="605" width="248" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="59" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="687.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="60" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="687.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="61" parent="1" edge="1" source="59" target="60" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="62" parent="1" vertex="1" value="Follow up or reopen the case" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="166" y="662" width="248" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="63" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="723.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="64" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="1222.5" y="723.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="65" parent="1" edge="1" source="63" target="64" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=0;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="66" parent="1" vertex="1" value="Read the saved snapshot" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="432" y="698" width="782" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="67" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="422.5" y="762.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="68" parent="1" vertex="1" connectable="1" style="shape=ellipse;fillColor=none;strokeColor=none;opacity=0;">
+          <mxGeometry x="156.5" y="762.5" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="69" parent="1" edge="1" source="67" target="68" style="edgeStyle=none;strokeColor=#1A1B1C;strokeWidth=1.25;endArrow=block;endFill=1;dashed=1;rounded=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="70" parent="1" vertex="1" value="Answer from saved evidence" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FCFCFC;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="166" y="737" width="248" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="71" parent="1" vertex="1" value="The agent remains responsible for any refund, re-delivery or customer reply." style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;fontFamily=IBM Plex Sans;fontColor=#1A1B1C;fontSize=16;fontStyle=1;align=left;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="40" y="815" width="1300" height="35" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
