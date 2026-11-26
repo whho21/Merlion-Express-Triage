@@ -1,14 +1,16 @@
 # Merlion Express application design
 
-**Version 1.1 · 25 November 2026 · John Phang**
+**Version 1.4 · 26 November 2026 · John Phang**
 
 This document describes the implemented application in this checkout.
 
 - The customer service assistant processes one complaint email, identifies a relevant order, gathers evidence and returns a cited recommendation, referral or explanation of insufficient evidence. 
 
-- A separate Weekly Insights screen reads historical case data. 
+- A separate Weekly Insights screen reads historical case data.
 
-- The assistant prepares decisions for a human customer service agent. 
+- The assistant prepares decisions for a human customer service agent.
+
+- Data ingestion and persistence design.
 
 The code paths named below are the evidence for each design claim.
 
@@ -94,20 +96,61 @@ Here **deterministic** means the same verified input, source snapshot and rules 
 
 ### 6.2 Where a model is used
 
+In this section, **optional** means implemented and enabled by configuration or triggered by a particular input.
+
 | Model role | Input and bounded output | Effect on the decision | Code |
 | --- | --- | --- | --- |
-| Offline image extraction | POD and rate-card images go to a vision model. Code parses, confidence marks, validates and caches its observations. | Extracted facts become evidence after checks. Uncertain fields remain partial. | [Extractor](../../backend/unstructured/extract_images.py), [POD](../../backend/unstructured/pod.py) |
+| Offline image extraction | `gpt-4o-mini` processed the proof-of-delivery (POD) and rate-card images. Code parses, confidence marks, validates and caches its observations. | Extracted facts become evidence after checks. Uncertain fields remain partial. | [Extractor](../../backend/unstructured/extract_images.py), [POD](../../backend/unstructured/pod.py) |
 | Optional intent tie-breaker | An uncertain complaint-versus-enquiry text is privacy-guarded and classified as `COMPLAINT` or `ENQUIRY`. Recognised policy overrides and clear enquiry cases use deterministic guards. | An explicit `ENQUIRY` may block a lookup. An unavailable or undecided model leaves the uncertain input on the complaint path. | [Gate](../../backend/api_service/gate.py), [service](../../backend/api_service/service.py) |
 | Optional follow-up wording | The model receives an allowed outcome label and returns `A` or `B` to select reviewed text. | The application selects a saved decision first. The model does not calculate amounts or choose approvals. | [Answer](../../backend/api_service/answer.py), [follow-up route](../../backend/api_service/app.py) |
 | Optional GPS wording | The model selects one of three reviewed sentence patterns. Code fills in measured time, speed and ping counts. | It changes presentation of verified facts. It does not calculate the GPS observations. | [Answer](../../backend/api_service/answer.py), [GPS](../../backend/api_service/gps.py) |
-| Optional embeddings | Hosted model embeds masked text, or a local TF-IDF model creates vectors. | Ranking can change which eligible text appears first. It cannot choose an order or change the rules. | [Vector index](../../backend/unstructured/vector_index.py), [search](../../backend/unstructured/search.py) |
+| Configurable embeddings | The current index uses hosted `text-embedding-3-small` on masked text. We also ran `local-tfidf-chargram-v1`, which computes vectors locally. | Embeddings rank eligible text for retrieval. Order identity and policy decisions follow the rules in section 6.1. | [Vector index](../../backend/unstructured/vector_index.py), [search](../../backend/unstructured/search.py) |
 
 The optional enquiry classifier is the **LLM tie-breaker**. There is no LLM tie-breaker for V1/V2 identity or policy outcomes. The assistant returns a limitation, asks for confirmation, or abstains when required evidence is unavailable. [Gate](../../backend/api_service/gate.py) · [service](../../backend/api_service/service.py) · [assessment](../../backend/api_service/app.py)
 
 **Example:**
 
-- `“For order 30561, could you explain why I stayed home all morning and nobody rang the bell. Please look into this.”`
-- `“I am worried about order 30561. Please confirm whether it is due tomorrow.”`
+- Complaint/Enquiry: `“For order 30561, could you explain why I stayed home all morning and nobody rang the bell. Please look into this.”`
+- Complaint/Enquiry: `“I am worried about order 30561. Please confirm whether it is due tomorrow.”`
+
+| Feature | When the model runs | What happens otherwise |
+| --- | --- | --- |
+| **Intent tie-breaker** | The keyword rules return `uncertain` and the model is configured. | Clear cases follow the keyword rules. If the model is unavailable or undecided, the uncertain case proceeds to triage. |
+| **Follow-up and GPS wording** | The model is configured and the service asks it to select from reviewed phrases. | The service uses a default phrase. Code supplies the facts and makes the business decision. |
+| **Hosted embeddings** | The index is built with a hosted embedding model (). | You can build and query a local TF‑IDF index. Hybrid search falls back to keyword search if vector retrieval is unavailable. |
+
+### 6.3 Models used and estimated costs
+
+The table covers batch preparation and complaint inference. Inference rows show the average cost per successful call and the cost projected over 1,000 calls. The two scenario rows use one initial complaint and one follow-up as the unit. All costs are estimated in USD. [Spend log](../../output/unstructured/spend_log.jsonl) · [Image manifest](../../output/unstructured/image_manifest.json)
+
+| Pipeline stage | Model or method | Recorded run calculation | Logged cost (USD) | Estimated Per call or complaint (USD) | Estimated Per 1,000 (USD) |
+| --- | --- | --- | ---: | ---: | ---: |
+| Image extraction | `gpt-4o-mini` |  POD images and one rate card, 81 paid calls, zero cache hits and zero failed calls. | $0.31859 | $0.00393321 | $3.93320988 |
+| Hosted embedding build | `text-embedding-3-small` | 102 chunks in the current FAISS index, comprising 90 emails and 12 guide chunks. 3,830 input tokens and one cache hit. | $0.000077 | $0.00000075 | $0.0007549 |
+| Local embedding build | `local-tfidf-chargram-v1` | Earlier word and character n-gram TF-IDF build with zero paid calls and zero tokens. | $0 | — | — |
+| **Total unstructured data ingestion** | paid models | based on 81 image files and 102 text chunks | **$0.318667** | **$0.00398334** | **$3.98** |
+| Complaint or enquiry gate | `gpt-4o-mini` | 52 successful calls. Five failed attempts contributed zero recorded cost. | $0.000909 | $0.00001748 | $0.01748 |
+| Complaint category inference | `gpt-4o-mini` | 13 successful calls. | $0.000345 | $0.00002654 | $0.02654 |
+| GPS wording | `gpt-4o-mini` | 47 successful calls. | $0.001876 | $0.00003991 | $0.03991 |
+| Follow-up answer wording | `gpt-4o-mini` | 46 observed responses with token usage. The logger recorded zero in their paid-call count field. | $0.000184 | $0.00000400 | $0.00400 |
+| Query-time embedding | `text-embedding-3-small` | Zero `embed_query` entries in this local spend log. From none to maximum 2 embedding calls (e.g, `"My parcel V1-20095 arrived late."`). | $0 recorded | $0.000048 | $0.048 |
+| **Observed complaint inference total** | `gpt-4o-mini` | 158 successful calls across the four inference stages. | **$0.003314** | — | — |
+| Complaint with GPS wording and one model-assisted follow-up | `gpt-4o-mini` | Sum of the average GPS wording and follow-up calls. | — | **$0.00004391** | **$0.044** |
+| Complaint with all four model steps and one model-assisted follow-up | `gpt-4o-mini` | Sum of one average call each for the intent gate, category inference, GPS wording and follow-up. | — | **$0.00013193**  | **$0.132** |
+
+The complaint projections use averages because the spend log has no request or session ID for joining calls into a complete journey. The initial recommendation uses rules. A complaint and follow-up handled entirely by rules and saved evidence incur **$0 in model inference**. The observed total and averages exclude 60 simulated answer entries totalling $0.000480 and the credit probe. Including those entries gives $0.003794 for the inference-related rows as logged. [Seeded demo entries](../03-Handoffs/John_2026-11-23-weekend-sprint-state.md) · [Spend notes](../04-Testing_Evals/api_spend.md)
+
+Run the following commands from the repository root to reproduce the paid model configuration. Output files are written to `output/unstructured/`. [Ingestion README](../../backend/unstructured/README.md)
+
+```bash
+A_VISION_MODEL=gpt-4o-mini \
+  .venv/bin/python -m backend.unstructured.extract_images
+
+A_EMBED_MODEL=text-embedding-3-small \
+  .venv/bin/python -m backend.unstructured.build_index
+```
+
+For a fully local embedding build, set `A_EMBED_MODEL=local-tfidf-chargram-v1` on the second command. The built index records its embedding method, which the query path then uses. [Index builder](../../backend/unstructured/build_index.py) · [Query embedder](../../backend/unstructured/vector_index.py)
 
 ## 7. RAG flows in detail
 
@@ -138,6 +181,61 @@ This is **retrieval-augmented decision support**. Retrieval provides bounded, ci
 ### 7.3 Independent weekly reporting path
 
 Weekly Insights reads deduplicated canonical cases and MySQL aggregate views for a selected Monday–Sunday Singapore week. It publishes counts, driver and zone breakdowns, unknown attribution, guide/approval gaps and a 12-week trend. The model-spend tile separately reads the published JSONL spend log. Its complaint counts do not come from the search index or new triage sessions. [Weekly source](../../backend/api_service/weekly.py) · [database views](../../database/case_log_migration.sql) · [weekly page](../../frontend/src/pages/WeeklyPage.jsx)
+
+### 7.4 TS-55 tool trace for a damaged-parcel complaint
+
+The customer describes a “dripping” carton and “soggy” contents. The keyword rules leave the complaint unclassified, so the language model supplies a category. After the agent provides the missing order number, FastAPI uses the original email date to select V1-21523 and applies the Resolution Guide to the retrieved proof of delivery. The guide allows a goodwill voucher of up to S$30. The agent decides the amount.
+
+This diagram reconstructs the successful path from the recorded test outcome and application code. [Test workbook](../04-Testing_Evals/test_scenarios_2026-11-26.xlsx) · [Mermaid source](../06-Releases/ts-55-tool-trace.mmd)
+
+```mermaid
+%% TS-55 in test_scenarios_2026-11-26.xlsx. Reconstructed successful path from the recorded test outcome and current code.
+%% Two turns follow the rehearsal flow in docs/Archive/demo_storyline_v0.7(b).md, J4.
+%% Call labels come from backend/api_service/app.py, service.py and evidence.py. Times and request IDs are omitted.
+sequenceDiagram
+    title TS-55 | From “dripping and soggy” to a cited recommendation
+    participant CS as CS agent
+    participant API as FastAPI triage
+    participant LLM as Language model
+    participant SQL as MySQL
+    participant E as Published evidence
+
+    CS->>API: Paste 18 Oct 2025 email with no order number
+    Note over CS,API: “The carton was dripping when I picked it up and the contents were soggy.”
+    API->>API: Parse email date and check complaint keywords
+    API->>LLM: classification — send privacy-guarded email for an allowed category
+    LLM-->>API: thrown_over_gate (damaged / thrown parcel)
+    API-->>CS: Save category in session and ask “What is the order number?”
+
+    CS->>API: Reply “21523” in the same case
+    opt Intent model enabled for the bare order number
+        API->>LLM: guardrail — check whether the short reply is an enquiry
+        LLM-->>API: Lookup continues when the gate does not return ENQUIRY
+    end
+    API->>SQL: structured_lookup — find candidates for 21523
+    SQL-->>API: V1 created 16 Oct 2025 and V2 created 16 Feb 2026
+    API->>API: Apply saved email date cutoff. Keep V1-21523 and the saved damage category
+    API->>SQL: order_evidence — enrich the verified V1 order
+    API->>E: evidence — read cached POD, find guide row and check related emails
+    E-->>API: POD remark “box wet (rain)” and Guide row 7. No verified related email
+    API->>SQL: delivery_history — verify the latest delivery event
+    SQL-->>API: Delivered 17 Oct 2025 at 19:03
+    API->>E: gps and rate — gather supporting context
+    API->>API: assess_damaged — POD shows damage and no customer photo is on file
+    API-->>CS: Compensate — goodwill voucher up to S$30. Review the cited evidence and choose the amount
+```
+
+### 7.5 Complaint Path 
+
+Shows agent confirmation when multiple orders remain eligible, cited recommendations and follow-ups from saved evidence.
+
+![complaint sequence](../assets/complaint-flow_v1.1.drawio.png)
+
+### 7.6 Weekly Insights Path
+
+Shows where complaint counts and model spend come from and how the screen handles missing data.
+
+![weekly insights](../assets/weekly-insights_v1.1.drawio.png)
 
 ## 8. Operational boundaries and verification
 
@@ -208,9 +306,30 @@ The review inspected the current implementation and counted the published corpus
 
 Suggested presentation wording is **“A multimodal complaint-triage assistant that retrieves cited evidence and applies controlled business rules, with optional semantic search.”** The strongest demonstrated benefits are evidence integration, traceability and consistent recommendations. The evaluation above can establish the additional value of semantic ranking and generated explanations.
 
-## 10. Version history
+## 10. Design alternatives assessed: operating without AI models, GenAI or RAG
+
+All three designs are feasible for the core complaint workflow. The alternatives below are hypothetical end-to-end designs. Several components already run as described, including date-based V1/V2 order matching, refund calculation, approval checks, session restoration, editable customer replies and SQL-based Weekly Insights. Section 6 documents their implementation. The relative effect of each alternative on handling time and accuracy has yet to be measured.
+
+| Alternative | How the agent would handle a complaint | Main trade-off |
+| --- | --- | --- |
+| **Without any AI models** | Use intake rules and ask the agent to classify ambiguous emails. Capture POD and rate-card fields through structured forms or reviewed manual entry. Retrieve records by exact order identity or keyword, apply the guide and fill a reply template with the verified facts. | Agents would spend more time reading scans and resolving unusual phrasing. Disabling model calls at query time would still reuse fields that GPT vision extracted offline. An end-to-end model-free workflow would also replace that extraction. |
+| **Without GenAI** | Use non-generative optical character recognition (OCR) for printed fields, a conventional text classifier for complaint intent if labelled examples are available, and local TF-IDF to rank email or guide text. Keep source citations and reviewed reply templates. | OCR would need field-level checks and human review for faint times, handwriting or unclear signatures. TF-IDF already operates locally on text. Reading the original scan would require a separate extraction step. |
+| **Without retrieval-augmented generation (RAG)** | Look up the verified order, delivery, GPS, POD and applicable guide row. Apply the rules and attach the source references directly. Vision could still read scans, and an intent classifier could still route emails. | This suits questions with known fields and rules. An open-ended question spanning several documents would require an agent to search and interpret them, or a purpose-built report. |
+
+### 10.1 Where the choice affects the agent
+
+**“Who needs to approve this refund?”** The corporate approval check already identifies the Head of CX when the threshold is met. A follow-up can still return a generic refund reminder. Recommendation R3 would answer directly from the saved approver field and cite the account history and guide rule. The same approach works for the calculated refund amount. [Corporate approval](../../backend/api_service/corporate.py) · [follow-up wording](../../backend/api_service/answer.py)
+
+**“Could you explain why I stayed home all morning and nobody rang the bell?”** The customer asks a question while reporting a possible failed delivery. A model can help recognise the complaint. A rules-only workflow could ask the agent to confirm the intent. In either design, the delivery record and POD supply the evidence for the recommendation. [Intake gate](../../backend/api_service/gate.py) · [evidence adapter](../../backend/api_service/evidence.py)
+
+For Merlion Express, the strongest case for AI is reading difficult inputs. Keep order identity, amounts and approval authority in code, where an agent can trace each decision. For questions where locating the right passage is the hard part, compare semantic retrieval with exact and keyword search using the evaluation in section 9.3. A business-facing description is **“The assistant uses AI to read difficult inputs and applies business rules to recommend a resolution the agent can verify.”**
+
+## 11. Version history
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.4 | 26 November 2026 | Added the TS-55 Mermaid tool trace for a damaged-parcel complaint. |
+| 1.3 | 26 November 2026 | Assessed three design alternatives and distinguished existing rule-based capabilities from proposed replacements for ingestion, classification and answering. |
+| 1.2 | 26 November 2026 | Added observed complaint inference costs and projections per complaint and per 1,000 to the model cost table. |
 | 1.1 | 25 November 2026 | Added RAG suitability assessment, six findings, prioritised recommendations, acceptance checks and an evaluation plan. Clarified the current top-k-before-identity-filter behaviour. |
 | 1.0 | 25 November 2026 | Documented the five application layers, deterministic and model boundaries, and offline/live retrieval flows. |

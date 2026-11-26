@@ -97,6 +97,18 @@ py -3.13 -m venv .venv
 
 Keep the backup until the new environment works. These steps leave the project's `.env` file unchanged; see the [full setup guide](api_service/backend_API_setup.md) for frontend/database prerequisites and troubleshooting.
 
+## Unstructured Ingestion
+
+```bash
+.venv/bin/python -m backend.unstructured.ingest
+
+A_VISION_MODEL=gpt-4o-mini \
+  .venv/bin/python -m backend.unstructured.extract_images
+
+A_EMBED_MODEL=text-embedding-3-small \
+  .venv/bin/python -m backend.unstructured.build_index
+```
+
 ## Start services
 
 | Terminal | Check prerequisites, then start services |
