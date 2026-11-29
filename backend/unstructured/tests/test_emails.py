@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.unstructured.emails import parse_email_file, parse_email_text
+from backend.unstructured.emails import classify, parse_email_file, parse_email_text
 
 
 def make_email(subject, body, sender="someone.test@example.com", date="Mon, 02 Mar 2026 13:14:00 +0800"):
@@ -69,6 +69,55 @@ class CategoryAndFieldTests(unittest.TestCase):
         self.assertEqual(parse("Parcel thrown over gate", "Driver THREW it over the gate. Order 20006.")["category"],
                          "thrown_over_gate")
 
+    # [rule] the guide's row is 'Damaged / thrown parcel': plain damage words must
+    # reach it, not only the literal gate phrasing (spreadsheet TS-43 — "box
+    # crushed and the contents broken" used to classify as unclassified).
+    def test_damaged_parcels_classify(self):
+        for text in ("The box arrived crushed and the contents broken. Order 20906.",
+                     "My order was delivered damaged.",
+                     "The parcel arrived with the label torn.",
+                     "Driver threw it over the gate. Order 20006."):
+            self.assertEqual(classify("", text), "thrown_over_gate", text)
+
+    # [rule] guide row 'parcel not received': the case log's non-delivery
+    # phrasings must not fall through to 'unclassified' (issue #61).
+    def test_case_log_non_delivery_phrasings_classify(self):
+        for text in ("Order has not arrived", "My parcel never came.",
+                     "Delivery failed... nobody called me to rearrange.",
+                     "It was marked delivered but I did not receive it."):
+            self.assertEqual(parse(text, text)["category"], "where_is_parcel", text)
+
+    # [rule] issue #112 (scenario TS-19): "I never received my parcel" is a
+    # non-receipt complaint, not an enquiry. Before the fix it fell through to
+    # 'unclassified' and the Q40a gate could refuse a genuine complaint.
+    def test_never_received_is_where_is_parcel(self):
+        self.assertEqual(classify("", "I never received my parcel, order V1-20401"), "where_is_parcel")
+        body = ("My order V1-20401 shows as delivered yesterday, but I never received it. I was home the whole "
+                "afternoon and nobody knocked. The driver's note says the parcel was left outside my door, yet the slip "
+                "also carries a signature. Nobody in my flat signed for anything.")
+        r = parse("Parcel left outside the door, never received", body)
+        self.assertEqual((r["category"], r["order_numbers"], r["system_hint"]), ("where_is_parcel", ["20401"], "v1"))
+
+    # [rule] issue #112 follow-up: the receive phrase needs a parcel object, so a
+    # missing apology, refund, reply or confirmation email is not a delivery claim.
+    def test_non_receipt_phrase_needs_a_parcel_object(self):
+        for text in ("Parcel not received. Order 20095.",
+                     "Order 20095: not received",
+                     "I did not receive my parcel, order 20095",
+                     "I have not received it."):
+            self.assertEqual(parse("Hello", text)["category"], "where_is_parcel", text)
+        self.assertEqual(parse("Not received", "Order 20095.")["category"], "where_is_parcel")
+        self.assertEqual(parse("Hello", "The parcel was late and I never received an apology")["category"], "late")
+        for text in ("I never received a confirmation email for order 20095",
+                     "I have not received an invoice for order 20095",
+                     "I never received the refund for order 20095",
+                     "I did not receive a reply about order 20095"):
+            self.assertEqual(parse("Hello", text)["category"], "unclassified", text)
+
+    def test_cod_and_late_still_win_over_their_own_phrasing(self):
+        self.assertEqual(parse("Hello", "wrong COD, nobody called me about it")["category"], "cod_wrong")
+        self.assertEqual(parse("Hello", "The parcel is very late")["category"], "late")
+
     def test_unknown_subject_falls_back_to_body_then_unclassified(self):
         self.assertEqual(parse("Hello", "My parcel is late. Order 20007.")["category"], "late")
         r = parse("Hello", "Just checking in. Order 20008.")
@@ -80,6 +129,16 @@ class OrderNumberTests(unittest.TestCase):
     def test_system_prefix_kept_as_hint_only(self):
         r = parse("Item missing from parcel", "Order V2-20009 arrived open.")
         self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], "v2"))
+
+    # [rule] client Q12: '#', 'ORD' and a space after V1 are agent typing styles;
+    # '#' and 'ORD' do not name a system, a space after V1 does.
+    def test_case_log_reference_formats_are_orders(self):
+        r = parse("Item missing from parcel", "v1 20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], "v1"))
+        r = parse("Item missing from parcel", "#20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], None))
+        r = parse("Item missing from parcel", "ORD20009 arrived open.")
+        self.assertEqual((r["order_numbers"], r["system_hint"]), (["20009"], None))
 
     def test_block_phone_postal_and_amount_are_not_orders(self):
         body = "Order 20010. I stay blk 12345. Call 91234567, postal 123456, paid $20011."

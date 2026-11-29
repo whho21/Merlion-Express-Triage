@@ -53,9 +53,13 @@ DB_NAME = "a_index.sqlite"
 FAISS_NAME = "a_index.faiss"
 LOCAL_EMBED_NAME = "local_embed.npz"
 SOURCE_FILES = ("emails.jsonl", "policy_chunks.jsonl")
-MIN_SIMILARITY = 0.30  # cosine, API embeddings: below this a hit is "not relevant". PROVISIONAL until the first
-                       # API build (the team key had no credit on 17 Nov).
+MIN_SIMILARITY = 0.30  # cosine, API embeddings: below this a hit is "not relevant". Checked 24 Nov on the first API
+                       # build (text-embedding-3-small, 90 emails): on each category query, every email of that category
+                       # scores 0.34 or more and ranks above all other emails (90/90, same as the local model).
 LOCAL_MIN_SIMILARITY = 0.10  # cosine, local TF-IDF embeddings; calibrated 17 Nov on real data (see handoff)
+LOCAL_MODEL = "local-tfidf-chargram-v1"  # = local_embed.MODEL_NAME; the free offline fallback
+REPO_ROOT = Path(__file__).resolve().parents[2]  # the team repo; its .env holds the key (as answer.py and gate.py read it)
+QUERY_TIMEOUT_S = 3.0  # a live complaint waits at most this long for its one online query embedding (one attempt)
 
 Embedder = Callable[[List[str]], Tuple[List[List[float]], Dict[str, int]]]
 
@@ -83,16 +87,21 @@ CREATE TABLE IF NOT EXISTS embedding_cache (key TEXT PRIMARY KEY, model TEXT NOT
 
 
 class VectorUnavailable(Exception):
+    """The vector side cannot be used. `code` says why (NO_FAISS, INDEX_MISSING, INDEX_STALE, INDEX_CORRUPT, EMBED_*);
+    hybrid search then falls back to keyword."""
     def __init__(self, code: str, message: str):
+        """Keep the reason code with the message."""
         super().__init__(message)
         self.code = code
 
 
 def index_dir(out_dir: Path) -> Path:
+    """The folder that holds the index files."""
     return out_dir / "index"
 
 
 def _sha(data: bytes) -> str:
+    """SHA-256 of some bytes, as hex."""
     return hashlib.sha256(data).hexdigest()
 
 
@@ -111,11 +120,13 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 
 def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
+    """Read a JSON-lines file into a list of dicts."""
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
 
 def _sources_sha(out_dir: Path) -> str:
+    """One checksum over the ingest outputs. If it changes, the index is stale."""
     h = hashlib.sha256()
     for name in SOURCE_FILES:
         path = out_dir / name
@@ -125,10 +136,12 @@ def _sources_sha(out_dir: Path) -> str:
 
 
 def email_key(record: Dict[str, Any]) -> str:
+    """Index key for an email: its source_id."""
     return record["source_id"]
 
 
 def policy_key(chunk: Dict[str, Any]) -> str:
+    """Index key for a guide chunk: its file plus locator."""
     return f"{chunk['ref']}|{chunk['locator']}"
 
 
@@ -159,16 +172,19 @@ def collect_chunks(out_dir: Path) -> List[Dict[str, Any]]:
 
 
 def _embed_key(model: str, text: str) -> str:
+    """Cache key for one text embedded with one model."""
     return hashlib.sha256(f"{model}\n{text}".encode("utf-8")).hexdigest()
 
 
 def _normalise(matrix: "np.ndarray") -> "np.ndarray":
+    """Scale each row to length 1, so inner product equals cosine similarity. Zero rows stay zero."""
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     norms[norms == 0] = 1.0
     return (matrix / norms).astype("float32")
 
 
 def is_local(model: str) -> bool:
+    """True for the free local embedder (model names starting 'local-')."""
     return (model or "").startswith("local-")
 
 
@@ -257,6 +273,8 @@ class VectorIndex:
     """A loaded index. Every way the files can be damaged ends in VectorUnavailable, never a raw FAISS/SQLite error."""
 
     def __init__(self, folder: Path):
+        """Open the index in `folder` and check it fully (version, metadata, checksums, vector count). Any problem
+        raises VectorUnavailable."""
         self.folder = folder
         try:
             con = sqlite3.connect(folder / DB_NAME)
@@ -300,6 +318,8 @@ class VectorIndex:
 
     def search(self, query: str, embedder: Embedder, *, kind: Optional[str] = None,
                min_similarity: Optional[float] = None) -> List[Tuple[float, Dict[str, Any]]]:
+        """Hits for a query as (similarity, chunk row), best first. The query is privacy-guarded before embedding; hits
+        of another kind or below the similarity cutoff are dropped."""
         if min_similarity is None:
             min_similarity = self.min_similarity
         masked = privacy_guard(query)[0]  # same guard as the indexed text; names/addresses never reach the embedder
@@ -341,23 +361,53 @@ def query_embedder(vi: "VectorIndex", out_dir: Path) -> Embedder:
 
 
 def make_embedder(out_dir: Path, tool: str, model: Optional[str] = None) -> Tuple[Optional[Embedder], str]:
-    """Embedder from the team repo .env. A_EMBED_MODEL unset -> local TF-IDF (free, offline; returns None and
-    build() fits it). Set A_EMBED_MODEL=text-embedding-3-small to use the class endpoint with the TEAM key."""
+    """Embedder from the team repo .env (team decision 24 Nov: search runs online).
+
+    Default: the API model (llm.DEFAULT_EMBED_MODEL, text-embedding-3-small) with the TEAM key. With no key, or
+    A_EMBED_MODEL=local-tfidf-chargram-v1, the free offline TF-IDF is used instead (returns None; build() fits it).
+    Live query calls (tool="embed_query") get one short attempt, so a network fault delays a complaint by at most
+    QUERY_TIMEOUT_S, and each one is written to spend_log.jsonl so the spend tracker counts every paid call.
+    Index builds are logged once per run by build_index."""
     from . import llm  # local import: keeps this module importable without the network layer in tests
-    cfg = llm.settings(Path.cwd())
-    model = model or cfg["embed_model"] or "local-tfidf-chargram-v1"
+    cfg = llm.settings(REPO_ROOT)  # the repo's .env, wherever the command was started from
+    model = model or cfg["embed_model"] or (llm.DEFAULT_EMBED_MODEL if cfg["api_key"] else LOCAL_MODEL)
     if is_local(model):
         return None, model
     cfg = {**cfg, "embed_model": model}
+    live = tool == "embed_query"
+    limits = {"timeout": QUERY_TIMEOUT_S, "max_attempts": 1} if live else {}
 
     def embed(texts: List[str]) -> Tuple[List[List[float]], Dict[str, int]]:
+        """Embed texts with the API model. Text is privacy-guarded here, right before it leaves the machine."""
         guarded = [privacy_guard(t)[0] for t in texts]  # last line of defence: this is where text leaves the machine
         try:
-            return llm.embed_texts(guarded, api_key=cfg["api_key"], model=cfg["embed_model"], base_url=cfg["base_url"],
-                                   tool=tool, telemetry_path=out_dir / "telemetry.jsonl")
+            vectors, usage = llm.embed_texts(guarded, api_key=cfg["api_key"], model=cfg["embed_model"],
+                                             base_url=cfg["base_url"], tool=tool,
+                                             telemetry_path=out_dir / "telemetry.jsonl", **limits)
         except llm.LLMError as exc:
+            if live:
+                _log_query_spend(out_dir, model, failed=True)
             raise VectorUnavailable(f"EMBED_{exc.code}", str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - e.g. http.client.IncompleteRead is not an OSError, so the retry
+            # helper lets it through; every network fault must end as VectorUnavailable (keyword fallback), never a crash
+            if live:
+                _log_query_spend(out_dir, model, failed=True)
+            raise VectorUnavailable("EMBED_NETWORK", f"{type(exc).__name__}: {exc}") from exc
+        if live:
+            _log_query_spend(out_dir, model, tokens=int(usage.get("prompt_tokens") or 0))
+        return vectors, usage
     return embed, cfg["embed_model"]
+
+
+def _log_query_spend(out_dir: Path, model: str, tokens: int = 0, failed: bool = False) -> None:
+    """Append one live query embedding to spend_log.jsonl (tool embed_query). Best effort: never breaks a search."""
+    try:
+        from collections import Counter
+        from .extract_images import record_spend
+        record_spend(out_dir, model, Counter(paid_call=0 if failed else 1, failed_call=1 if failed else 0,
+                                             prompt_tokens=tokens), tool="embed_query")
+    except Exception:  # noqa: BLE001 - logging must never turn a working search into a failure
+        pass
 
 
 _CACHE: Dict[str, Tuple[float, VectorIndex]] = {}

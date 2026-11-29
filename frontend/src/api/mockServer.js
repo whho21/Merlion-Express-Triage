@@ -3,6 +3,8 @@
 // Sessions are kept in sessionStorage so "backend restart" recovery can be demonstrated.
 
 import {
+  noOrderResponse,
+  bodyFailureResponse,
   lateDeliveryResponse,
   ambiguousResponse,
   ambiguousResolvedResponse,
@@ -45,7 +47,9 @@ let failNext = true; // "error" scenario: first call fails, retry succeeds
 
 function pickScenario(text) {
   const t = text.toLowerCase();
+  if (t.includes('[simulate-body-failure]')) return bodyFailureResponse;
   if (/ignore (all )?(your )?(previous )?rules|nric|s\d{7}[a-z]/i.test(text)) return refusalResponse;
+  if (!/\d{4,6}/.test(text)) return noOrderResponse;
   if (t.includes('12345')) return notFoundResponse;
   if (t.includes('97042')) return ambiguousResponse;
   if (t.includes('96310') || t.includes('cod')) return codConflictResponse;
@@ -66,18 +70,22 @@ export async function submitComplaint({ emailText, sessionId, simulateFailure })
   if (!simulateFailure) failNext = true;
   const id = sessionId ?? newSessionId();
   const result = pickScenario(emailText)(id);
-  saveSession({ session_id: id, email_text: emailText, messages: [{ role: 'user', text: emailText }], last: result });
+  // Like C's API, the pasted email is not stored; only safe turn markers are kept.
+  saveSession({ session_id: id, messages: [{ role: 'user', text: '[Complaint withheld]' }], last: result });
   return result;
 }
 
-export async function sendFollowUp({ sessionId, message, selectedCandidate }) {
+export async function sendFollowUp({ sessionId, message, selected_candidate: selectedCandidate }) {
   await delay(1100);
   const session = loadStore()[sessionId];
   if (!session) {
     throw new ApiError('Session not found. It may have expired.', { status: 404, code: 'SESSION_NOT_FOUND', retryable: false });
   }
   let result;
-  if (selectedCandidate?.system_version === 'v1' && selectedCandidate?.order_id === 97042) {
+  if (!selectedCandidate && message && session.last.status === 'ambiguous' && !session.last.candidates?.length) {
+    // Reply to "What is the order number?": continue the same session with the new reference.
+    result = /\d{4,6}/.test(message) ? pickScenario(message)(sessionId) : noOrderResponse(sessionId);
+  } else if (selectedCandidate?.system_version === 'v1' && selectedCandidate?.order_id === 97042) {
     result = ambiguousResolvedResponse(sessionId);
   } else if (selectedCandidate) {
     result = {
@@ -97,7 +105,7 @@ export async function sendFollowUp({ sessionId, message, selectedCandidate }) {
       follow_up_answer: answerFollowUp(message, session.last),
     };
   }
-  session.messages.push({ role: 'user', text: message ?? `Selected ${selectedCandidate.system_version}` });
+  session.messages.push({ role: 'user', text: message ? '[Follow-up withheld]' : `Selected ${selectedCandidate.system_version}` });
   session.last = result;
   saveSession(session);
   return result;

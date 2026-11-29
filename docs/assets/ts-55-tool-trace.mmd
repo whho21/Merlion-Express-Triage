@@ -1,0 +1,34 @@
+%% TS-55 in test_scenarios_2026-11-26.xlsx. Reconstructed successful path from the recorded test outcome and current code.
+%% Two turns follow the rehearsal flow in docs/Archive/demo_storyline_v0.7(b).md, J4.
+%% Call labels come from backend/api_service/app.py, service.py and evidence.py. Times and request IDs are omitted.
+sequenceDiagram
+    title TS-55 | From “dripping and soggy” to a cited recommendation
+    participant CS as CS agent
+    participant API as FastAPI triage
+    participant LLM as Language model
+    participant SQL as MySQL
+    participant E as Published evidence
+
+    CS->>API: Paste 18 Oct 2025 email with no order number
+    Note over CS,API: “The carton was dripping when I picked it up and the contents were soggy.”
+    API->>API: Parse email date and check complaint keywords
+    API->>LLM: classification — send privacy-guarded email for an allowed category
+    LLM-->>API: thrown_over_gate (damaged / thrown parcel)
+    API-->>CS: Save category in session and ask “What is the order number?”
+
+    CS->>API: Reply “21523” in the same case
+    opt Intent model enabled for the bare order number
+        API->>LLM: guardrail — check whether the short reply is an enquiry
+        LLM-->>API: Lookup continues when the gate does not return ENQUIRY
+    end
+    API->>SQL: structured_lookup — find candidates for 21523
+    SQL-->>API: V1 created 16 Oct 2025 and V2 created 16 Feb 2026
+    API->>API: Apply saved email date cutoff. Keep V1-21523 and the saved damage category
+    API->>SQL: order_evidence — enrich the verified V1 order
+    API->>E: evidence — read cached POD, find guide row and check related emails
+    E-->>API: POD remark “box wet (rain)” and Guide row 7. No verified related email
+    API->>SQL: delivery_history — verify the latest delivery event
+    SQL-->>API: Delivered 17 Oct 2025 at 19:03
+    API->>E: gps and rate — gather supporting context
+    API->>API: assess_damaged — POD shows damage and no customer photo is on file
+    API-->>CS: Compensate — goodwill voucher up to S$30. Review the cited evidence and choose the amount

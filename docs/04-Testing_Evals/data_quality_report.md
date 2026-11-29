@@ -15,3 +15,64 @@
 
 Every fact carries its source (file, photo field, email position or Excel row: [citation format](../02-Design/contracts_2026-11-16.md#1-citation-shared-by-every-a-tool)).
 The AI read all 80 photos and the rate card once for US$0.32 and matched the database on every key field, 80 of 80 ([cost log](api_spend.md)).
+
+## B — Structured sources (Jenn Fang, 17 Nov)
+
+Read-only checks executed against local MySQL, the supplied Case Log, and GPS.
+These observations precede cleaning and enrichment. The
+[structured-data audit](../05-Reviews/data_audit_2026-11-16.md#structured-data-sanity)
+covers the input checks, and the next section records the enriched results.
+
+| Problem / observation | Verified evidence | Required handling |
+|---|---|---|
+| Order numbers repeat across systems | 11,499 shared numbers; no duplicate composite identities | Match using `system_version` + `order_id` |
+| Some orders lack delivery evidence | 1,031: 782 IN_TRANSIT, 249 LOST; no orphan delivery references | Distinguish missing evidence from failed attempts |
+| Driver names are not unique | Six repeated-name groups; 40 unique, nonblank driver codes | Join/report using stable IDs/codes |
+| Postal format does not establish correctness | All 25,833 codes pass six-digit formatting | Preserve text; semantic validity remains unverified |
+| Case numbers conceal duplicate candidates | 505 unique case numbers; three identical groups excluding Case No involve eight rows and five extra copies | Preserve all raw rows; review business deduplication |
+| Dates use mixed representations | 63 slash-date cells have ambiguous day/month interpretation | Preserve originals; confirm convention before reporting |
+| Attribution is incomplete | 45 blank zones, 59 blank drivers | Retain unknowns unless evidence supports attribution |
+| Money uses mixed representations | Refunds: 111 numeric, 43 prefix text, 19 suffix text, 332 blank; vouchers: 61 numeric, 444 blank | Parse explicitly using decimal-safe amounts; blanks are not zero |
+| GPS observations conflict | Four same-driver/timestamp groups contain different locations and speeds; eight records involved; no identical observations | Preserve both observations and source-line references; flag conflicts instead of silently selecting one |
+| GPS time alignment is unresolved | Converted SGT hours are 23:00–14:59 versus delivery hours 07:00–22:59; hypothetical +8h raises same-driver proximity within ±60 minutes from 6,359 to 11,834 of 24,802 records | Preserve raw timestamps; keep +8h diagnostic only pending stronger evidence; disclose alignment uncertainty |
+
+## B — Developer B executed verification
+
+Native MySQL and the repeatable case loaders currently verify:
+
+| Check | Executed result | Status |
+|---|---:|---|
+| Instructor `orders` | 25,833 | Verified |
+| Instructor `drivers` | 40 | Verified |
+| Instructor `deliveries` | 24,802 | Verified |
+| Raw case rows | 505 | Verified |
+| Canonical clean cases | 500 | Verified after the 3 client-confirmed duplicate groups |
+| Raw-to-canonical memberships | 505 | Verified |
+| Unmapped source rows | 0 | Verified |
+| Merged duplicate memberships | 5 | Verified |
+| Ambiguous Opened dates after day-first parsing | 0 | Implemented under client Q23 |
+| July Opened cases | 4 | Verified and included |
+| Unknown zones | 5 | Address-town population leaves 5 unresolved |
+| Unknown drivers | 38 | Latest-delivery attribution where available, with resolved case-log codes retained elsewhere |
+| Refund values > S$50 without PN approval | 5 | Conservative guide-gap flag |
+| Refund values > S$50 with PN approval | 14 | Conservative approved flag |
+| COD categories needing evidence | 47 | Not assessed |
+| Late categories needing delivery evidence | 128 | Not assessed |
+
+Run the [load and enrichment sequence](../../database/new_data_ingestion.md#6-revised-cs-case-workbook)
+before the 12 reconciliation checks. Workbook reloads recompute attribution, so
+repeat the zone and driver enrichment after each load.
+
+Current limitations:
+
+- Delivery/driver joins are implemented for evidence-backed latest deliveries; 38 drivers remain unresolved.
+- Guide-gap fields are conservative classifications, not final compliance decisions.
+- Address-derived zone mapping is incomplete; blank/unrecognized zones remain Unknown.
+- GPS time alignment remains conditional. Corporate monthly-account counts lack verified account identifiers.
+- 5 clean cases remain without a reviewed reporting zone.
+- 38 clean cases remain without a resolved driver; 462 currently have evidence-backed or previously resolved driver IDs.
+- 75 clean cases remain without a fully resolved system/order identity.
+- No corporate account/month count is verified from the workbook; 0 accounts are confirmed.
+- Cross-source COD, late-delivery and policy gaps remain unassessed until SQL/POD/guide evidence is joined.
+- The 500 canonical count is verified under `client-dedup-v1`; revised rules require
+  an explicit new run and preserved prior membership history.

@@ -20,6 +20,18 @@ class Provider:
         return {'status': 'found', 'source_version': self.version, 'received_date': '2026-03-01', 'candidates': [candidate('v1', 12345, '2026-02-01'), candidate('v2', 12345, '2026-02-02'), candidate('v2', 88888, '2026-04-01')]}
     def revalidate(self, version, received, identity):
         return self.resolve('')
+    def order_evidence(self, system_version, order_id):
+        if system_version == 'v1' and order_id == 20095:
+            return {
+                'status': 'found',
+                'zone': 'Central',
+                'zone_status': 'resolved_address_town',
+                'postal_code': '459216',
+                'driver_id': 6,
+                'driver_code': 'DRV006',
+                'citations': [],
+            }
+        return {'status': 'not_found', 'zone': None, 'driver_code': None, 'citations': []}
 
 
 class ApiTests(unittest.TestCase):
@@ -42,6 +54,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v2', 'order_id': 88888}}).status_code, 422)
         selected = self.client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
         self.assertEqual(selected['order']['system_version'], 'v1')
+        self.assertEqual(selected['order']['created'], '2026-02-01')
         self.assertIsNone(selected['recommendation'])
         calls = self.provider.calls
         recovered = TestClient(create_app(self.provider, self.path)).get(f'/api/sessions/{sid}').json()
@@ -49,6 +62,151 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(recovered['recovered'])
         self.assertNotEqual(recovered['request_id'], selected['request_id'])
         self.assertNotIn('Jane', Path(self.path).read_bytes().decode('latin1'))
+    def test_details_only_on_verified_order_and_recovery(self):
+        class WithDetails(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                for item in raw['candidates']:
+                    item.update(customer='Synthetic Person', postal_code='012345', zone='East', delivery_address='Private address')
+                return raw
+        client = TestClient(create_app(WithDetails(), self.path))
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        self.assertIsNone(ambiguous['order'])
+        self.assertNotIn('Synthetic Person', str(ambiguous))
+        self.assertNotIn('012345', str(ambiguous))
+        self.assertNotIn('Private address', str(ambiguous))
+        self.assertEqual([(c['zone'], c['postal_code']) for c in ambiguous['candidates']],
+                         [('East', '01****'), ('East', '01****')])
+        self.assertEqual(client.get(f"/api/sessions/{ambiguous['session_id']}").json()['candidates'], ambiguous['candidates'])
+        selected = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(selected['order']['customer'], 'Synthetic Person')
+        self.assertEqual(selected['order']['postal_code'], '012345')
+        recovered = client.get(f"/api/sessions/{ambiguous['session_id']}").json()
+        self.assertEqual(recovered['order']['customer'], 'Synthetic Person')
+        self.assertEqual(recovered['order']['postal_code'], '012345')
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        self.assertEqual(direct['order']['customer'], 'Synthetic Person')
+        self.assertEqual(direct['order']['postal_code'], '012345')
+        client.close()
+
+    def test_invalid_candidate_display_values_are_null(self):
+        class InvalidCandidate(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                raw['candidates'][0].update(zone='Private address', postal_code='１２３４５６')
+                raw['candidates'][1].update(zone=['East'], postal_code='12345')
+                return raw
+        with TestClient(create_app(InvalidCandidate(), self.path)) as client:
+            result = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+            self.assertEqual([(c['zone'], c['postal_code']) for c in result['candidates']],
+                             [(None, None), (None, None)])
+            self.assertNotIn('Private address', str(result))
+
+    def test_selection_revalidates_displayed_hints_and_legacy_sessions(self):
+        class ChangingHints(Provider):
+            zone = 'East'
+            postal = '012345'
+            def resolve(self, text):
+                raw = super().resolve(text)
+                for item in raw['candidates']:
+                    item.update(zone=self.zone, postal_code=self.postal, customer='Private Person')
+                return raw
+        provider = ChangingHints()
+        with TestClient(create_app(provider, self.path)) as client:
+            selection = {'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}
+            def create():
+                return client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+            def select(body):
+                return client.post(f"/api/sessions/{body['session_id']}/messages", json=selection)
+
+            for zone, postal in [('West', '012345'), ('East', '652345'), (None, '012345')]:
+                provider.zone, provider.postal = 'East', '012345'
+                body = create()
+                provider.zone, provider.postal = zone, postal
+                response = select(body)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()['error']['code'], 'SOURCE_CHANGED')
+                self.assertNotIn('Private Person', response.text)
+                self.assertNotIn('652345', response.text)
+
+            provider.zone, provider.postal = None, None
+            body = create()
+            provider.zone, provider.postal = 'East', '012345'
+            self.assertEqual(select(body).json()['error']['code'], 'SOURCE_CHANGED')
+            store = client.app.state.store
+            state = store.get(body['session_id'])
+            state.pop('candidate_hints_complete')
+            self.assertTrue(store.update(body['session_id'], state))
+            selected = select(body)
+            self.assertEqual(selected.status_code, 200)
+            self.assertEqual(selected.json()['order']['postal_code'], '012345')
+            provider.zone, provider.postal = 'West', '652345'
+            self.assertEqual(select(body).status_code, 200)
+
+            provider.zone, provider.postal = 'East', '012345'
+            body = create()
+            provider.postal = '019999'  # Same public sector remains a valid selection.
+            self.assertEqual(select(body).status_code, 200)
+
+    def test_order_operational_facts_and_citations_in_all_lookup_paths(self):
+        class Operational(Provider):
+            def __init__(self):
+                super().__init__()
+                self.evidence_calls = 0
+            def order_evidence(self, version, number):
+                self.evidence_calls += 1
+                identity = {'system_version': version, 'order_id': number}
+                return {'status': 'found', 'zone': 'Central', 'driver_id': 6,
+                        'driver_code': 'DRV006', 'citations': [
+                            {'source_id': 'sql:orders', 'type': 'sql', 'ref': 'merlion_express.orders', 'locator': 'system_version/order_id', 'record_key': identity},
+                            {'source_id': 'sql:deliveries', 'type': 'sql', 'ref': 'merlion_express.deliveries', 'locator': 'system_version/order_id/latest', 'record_key': identity},
+                            {'source_id': 'sql:drivers', 'type': 'sql', 'ref': 'merlion_express.drivers', 'locator': 'driver_id', 'record_key': {'driver_id': 6}},
+                        ]}
+        provider = Operational()
+        client = TestClient(create_app(provider, self.path))
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        selected = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        calls_before_retry = provider.evidence_calls
+        repeated = client.post(f"/api/sessions/{ambiguous['session_id']}/messages", json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(repeated['order'], selected['order'])
+        self.assertEqual(repeated['citations'], selected['citations'])
+        self.assertEqual(provider.evidence_calls, calls_before_retry)
+        missing = client.post('/api/complaints', json={'email_text': 'late parcel'}).json()
+        clarified = client.post(f"/api/sessions/{missing['session_id']}/messages", json={'message': 'order V1-12345'}).json()
+        for result in (direct, selected, clarified):
+            order = result['order']
+            self.assertEqual((order['zone'], order['driver_code']), ('Central', 'DRV006'))
+            linked = [c for c in result['citations'] if c['n'] in order['citations']]
+            self.assertEqual({c['source_id'] for c in linked}, {'sql:orders', 'sql:deliveries', 'sql:drivers'})
+            self.assertEqual(len(linked), 3)
+            recovered = client.get(f"/api/sessions/{result['session_id']}").json()
+            self.assertEqual(recovered['order'], order)
+        client.close()
+
+    def test_order_operational_facts_require_evidence(self):
+        class Unsupported(Provider):
+            def order_evidence(self, version, number):
+                return {'status': 'found', 'zone': 'Central', 'driver_id': 6,
+                        'driver_code': 'DRV006', 'citations': []}
+        client = TestClient(create_app(Unsupported(), self.path))
+        order = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()['order']
+        self.assertIsNone(order['zone'])
+        self.assertIsNone(order['driver_code'])
+        client.close()
+
+    def test_invalid_details_are_withheld(self):
+        class Invalid(Provider):
+            def resolve(self, text):
+                raw = super().resolve(text)
+                raw['candidates'][0].update(customer=123, postal_code='１２３４５６')
+                return raw
+        client = TestClient(create_app(Invalid(), self.path))
+        order = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()['order']
+        self.assertIsNone(order['customer'])
+        self.assertIsNone(order['postal_code'])
+        client.close()
+
     def test_validation_refusal_and_unavailable(self):
         self.assertEqual(self.post('  ').status_code, 422)
         self.assertEqual(self.client.post('/api/complaints', json={'email_text':'x', 'extra': 1}).status_code, 422)
@@ -114,7 +272,7 @@ class ApiTests(unittest.TestCase):
         class Evidence:
             def __init__(self):
                 self.calls = 0
-            def gather(self, identity, category, start_n):
+            def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
                 self.calls += 1
                 return {'evidence':[{'key':'pod','title':'POD','status':'found','summary':'A scan exists.','facts':[],'citations':[start_n]}], 'citations':[{'n':start_n,'source_id':'image:synthetic','type':'image','ref':'data/synthetic.png','locator':'field:date','record_key':identity}], 'conflicts':[], 'limitations':[], 'source_versions':{'pod':'v1'}}
         evidence = Evidence()
@@ -165,7 +323,7 @@ class ApiTests(unittest.TestCase):
 
     def test_followup_answers_saved_card_and_refusal_clears_it(self):
         class Evidence:
-            def gather(self, identity, category, start_n):
+            def gather(self, identity, category=None, start_n=1, claims=None, claim_locators=None):
                 return {'evidence':[{'key':'pod','title':'POD','status':'not_found','summary':'No POD on file.','facts':[],'citations':[]}], 'citations':[], 'conflicts':[], 'limitations':[], 'source_versions':{}}
         client = TestClient(create_app(self.provider, str(Path(self.tmp.name)/'follow.db'), evidence_service=Evidence()))
         sid = client.post('/api/complaints', json={'email_text':'order 12345'}).json()['session_id']
@@ -234,6 +392,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(selected.status_code, 200)
         self.assertEqual(selected.json()['order']['system_version'], 'v2')
         self.assertEqual(selected.json()['complaint']['category'], 'late')
+        # [cite] the dropped V1 candidate's row stays out of Sources (issue #61):
+        # exactly one orders-row citation remains, for the selected V2 order.
+        sources = selected.json()['citations']
+        rows = [c for c in sources if c['source_id'] == 'sql:orders']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['record_key'], {'system_version': 'v2', 'order_id': 12345})
+        self.assertEqual(rows[0]['n'], 1)
 
     def test_category_persists_when_reference_follows(self):
         response = self.post('My delivery is late').json()
@@ -241,3 +406,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response['complaint']['category'], 'late')
         updated = self.client.post(f'/api/sessions/{sid}/messages', json={'message':'order 12345'}).json()
         self.assertEqual(updated['complaint']['category'], 'late')
+
+    def test_promised_date_direct_selection_and_clarification(self):
+        class Dated(Provider):
+            def resolve(self, text):
+                data = super().resolve(text)
+                for candidate in data['candidates']:
+                    candidate['promised_date'] = '2026-02-10' if candidate['system_version'] == 'v1' else '2026-02-11'
+                return data
+
+            def revalidate(self, version, received, identity):
+                data = self.resolve('')
+                data['candidates'][0]['promised_date'] = '2026-02-12'
+                return data
+
+        client = TestClient(create_app(Dated(), str(Path(self.tmp.name) / 'dated.db')))
+        direct = client.post('/api/complaints', json={'email_text': 'order V1-12345'}).json()
+        self.assertEqual(direct['order']['promised_date'], '2026-02-10')
+        self.assertNotIn('promised_date', direct['candidates'][0])
+        ambiguous = client.post('/api/complaints', json={'email_text': 'order 12345'}).json()
+        self.assertTrue(all('promised_date' not in c for c in ambiguous['candidates']))
+        sid = ambiguous['session_id']
+        selected = client.post(f'/api/sessions/{sid}/messages', json={'selected_candidate': {'system_version': 'v1', 'order_id': 12345}}).json()
+        self.assertEqual(selected['order']['promised_date'], '2026-02-12')
+        self.assertEqual(client.get(f'/api/sessions/{sid}').json()['order']['promised_date'], '2026-02-12')
+        missing = client.post('/api/complaints', json={'email_text': 'late delivery'}).json()
+        clarified = client.post(f"/api/sessions/{missing['session_id']}/messages", json={'message': 'order V1-12345'}).json()
+        self.assertEqual(clarified['order']['promised_date'], '2026-02-10')
+        self.assertIsNone(self.post('order V1-12345').json()['order']['promised_date'])
+
+    def test_invalid_promised_date_is_rejected(self):
+        class BadDate(Provider):
+            def resolve(self, text):
+                data = super().resolve(text)
+                data['candidates'][0]['promised_date'] = '2026-02-30'
+                return data
+        client = TestClient(create_app(BadDate(), str(Path(self.tmp.name) / 'bad-date.db')))
+        self.assertEqual(client.post('/api/complaints', json={'email_text': 'order V1-12345'}).status_code, 503)

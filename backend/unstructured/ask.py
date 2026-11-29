@@ -20,6 +20,7 @@ LABELS = {"late": "Late delivery", "cod_wrong": "COD amount wrong", "wrong_addre
 
 
 def _short_source(ref: str, locator: str) -> str:
+    """Turn a citation into a short label for the screen, e.g. 'guide.xlsx, Resolution Guide tab, row 8'."""
     name = ref.rsplit("/", 1)[-1]
     if locator.startswith("sheet:"):
         return f"{name}, {locator.split('|')[0][6:]} tab, row {locator.rsplit(':', 1)[-1]}"
@@ -27,6 +28,8 @@ def _short_source(ref: str, locator: str) -> str:
 
 
 def ask(question: str, order_number: Optional[str] = None) -> None:
+    """Answer one question in plain text: the best matching guide rule, then up to 3 similar complaint emails, each with
+    its source."""
     print("\n" + "=" * 72)
     print(f"Question: {question}")
     print("=" * 72)
@@ -59,6 +62,8 @@ def ask(question: str, order_number: Optional[str] = None) -> None:
 
 
 def main(argv) -> int:
+    """Command-line entry: answer the words given, or keep asking until the user types 'q'. A 5-digit input is treated
+    as an order number."""
     if argv:
         ask(" ".join(argv))
         return 0

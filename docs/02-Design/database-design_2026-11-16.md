@@ -256,3 +256,137 @@ Promote any deferred table only after a measured need, owner review and time/bud
 The owner then delivers DDL, source-preserving loader/backfill, idempotency and new-batch checks, source/citation compatibility, count reconciliation and a documented cutover. Existing JSONL/tool contracts are preserved through adapters; do not maintain two conflicting authoritative copies. Add final-state FKs only after referenced tables exist and backfill has passed checks. Future SQL metadata can import existing manifest history.
 
 This document changes design scope and ownership instructions only. No tables, views, loaders or paid image runs were created/executed by this documentation update.
+
+## 14. Current-phase cleaned schema
+
+**Status:** Proposed design for Checkpoint 1; no tables or loaders have been
+implemented. Existing operational tables remain unchanged.
+
+```mermaid
+erDiagram
+    raw_case_log ||--o| clean_case_members : "source row"
+    clean_cases ||..|{ clean_case_members : "case_id FK"
+    orders o|..o{ clean_cases : "logical order link"
+    drivers o|..o{ clean_cases : "logical driver attribution"
+    orders ||..o| deliveries : "logical join in supplied export"
+    drivers ||..o{ deliveries : "logical driver_id join"
+
+    raw_case_log {
+        bigint raw_case_id PK
+        char source_file_hash
+        varchar source_ref
+        varchar sheet_name
+        int row_number
+        json raw_values
+        varchar parse_status
+    }
+
+    clean_case_members {
+        bigint raw_case_id PK, FK
+        bigint case_id FK
+        varchar member_role
+        varchar dedup_status
+        varchar candidate_group_id
+        varchar dedup_reason
+        varchar rule_version
+    }
+
+    clean_cases {
+        bigint case_id PK
+        varchar case_no
+        date opened_on
+        varchar opened_date_status
+        date closed_on
+        varchar closed_date_status
+        varchar case_type
+        varchar category
+        varchar category_status
+        varchar system_version
+        int order_id
+        varchar order_link_status
+        int driver_id
+        varchar driver_link_status
+        varchar reporting_zone
+        varchar zone_status
+        varchar historical_resolution
+        decimal refund_amount
+        varchar refund_status
+        decimal voucher_amount
+        varchar voucher_status
+        varchar approval_status
+        varchar guide_gap_status
+        json review_flags
+    }
+
+    orders {
+        int order_id
+        varchar system_version
+        date order_date
+        varchar customer_name
+        varchar customer_phone
+        varchar delivery_address
+        varchar postal_code
+        decimal parcel_weight_kg
+        decimal cod_amount
+        date promised_date
+        varchar status
+    }
+
+    drivers {
+        int driver_id PK
+        varchar driver_code
+        varchar driver_name
+        varchar mobile
+        varchar vehicle_type
+        date joined_date
+    }
+
+    deliveries {
+        int delivery_id PK
+        int order_id
+        varchar system_version
+        int driver_id
+        datetime delivered_time
+        varchar outcome
+        tinyint was_late
+        varchar remarks
+    }
+```
+
+Solid lines denote identifying relationships. Dashed lines denote
+non-identifying relationships or logical joins. Both references in
+`clean_case_members` are enforced foreign keys. Relationships to the preserved
+operational tables are logical joins validated in code; identify an order using
+both `system_version` and `order_id`. Status and derived fields remain
+unresolved where evidence or an agreed rule is missing.
+
+### Current-phase Gold views
+
+The weekly reporting objects below are database views, not physical tables.
+They have no independent primary or foreign keys and are derived from the
+published cleaned data.
+
+```mermaid
+erDiagram
+    clean_cases }o..o{ view_weekly_complaints_by_driver : "weekly aggregation"
+    drivers }o..o{ view_weekly_complaints_by_driver : "driver-code lookup"
+    clean_cases }o..o{ view_weekly_complaints_by_zone : "weekly aggregation"
+
+    view_weekly_complaints_by_driver {
+        date week_start
+        varchar driver_code
+        bigint complaints
+    }
+
+    view_weekly_complaints_by_zone {
+        date week_start
+        varchar reporting_zone
+        bigint complaints
+    }
+```
+
+The dashed edges describe data dependencies only, not declared referential
+constraints. The many-to-many notation indicates that each aggregate result can
+depend on multiple source rows and that one source row contributes to its
+weekly driver or zone group. Compliments are excluded, and unknown driver and
+zone attribution is retained as `Unknown`.

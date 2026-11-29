@@ -26,12 +26,15 @@ EMAIL_SUBDIR = Path("docs") / "complaint_emails"
 
 
 def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> None:
+    """Write rows as JSON lines (UTF-8, LF line endings)."""
     with path.open("w", encoding="utf-8", newline="\n") as fh:
         for row in rows:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def run(data_dir: Path, out_dir: Path) -> Dict[str, Any]:
+    """Parse the complaint emails and the Resolution Guide, write emails.jsonl, policy_chunks.jsonl and manifest.json,
+    and return the manifest."""
     email_dir = data_dir / EMAIL_SUBDIR
     if not email_dir.is_dir():
         raise FileNotFoundError(f"email folder not found: {email_dir}")
@@ -76,6 +79,7 @@ def run(data_dir: Path, out_dir: Path) -> Dict[str, Any]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Command-line entry for ingest. Returns 1 if the email folder is missing or any email failed to parse."""
     parser = argparse.ArgumentParser(description="Ingest complaint emails and the policy/guide (Developer A).")
     parser.add_argument("--data", type=Path, default=None,
                         help="package folder (default: data/team2_merlion_express_package if present, else data)")

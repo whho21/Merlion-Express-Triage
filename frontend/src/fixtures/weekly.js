@@ -81,6 +81,7 @@ function generateWeek(weekStart, index) {
     const resolution = RESOLUTIONS[Math.floor(r() * RESOLUTIONS.length)];
     const refund = resolution === 'Refund' ? Math.round((5 + r() * 70) * 100) / 100 : 0;
     const voucher = resolution === 'Compensate' ? [10, 20, 30][Math.floor(r() * 3)] : 0;
+    const gap = r() < 0.12;
     cases.push({
       zone,
       driver,
@@ -90,7 +91,10 @@ function generateWeek(weekStart, index) {
       voucher,
       approvalNeeded: refund > 50,
       approved: refund > 50 ? r() > 0.2 : false,
-      guideGap: r() < 0.12,
+      guideGap: gap,
+      // [rule] client Q31: confirmed gaps and to-check stay separate; the fixture's
+      // to-check mirrors the live rule (late/COD cases that are not a confirmed gap).
+      toCheck: !gap && (category === 'Late delivery' || category === 'COD overcharge'),
     });
   }
   const duplicates = Math.floor(r() * 3) + (migrationBump > 1 ? 2 : 0);
@@ -168,6 +172,7 @@ export function buildWeeklyResponse(weekStart) {
       approvals_needed: cases.filter((c) => c.approvalNeeded).length,
       approvals_missing: cases.filter((c) => c.approvalNeeded && !c.approved).length,
       guide_gaps: cases.filter((c) => c.guideGap).length,
+      guide_gaps_to_check: cases.filter((c) => c.toCheck).length,
     },
     by_zone: Object.entries(byZone).map(([zone, complaints]) => ({ zone, complaints })),
     by_driver: byDriver,

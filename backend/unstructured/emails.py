@@ -25,20 +25,59 @@ PARSER_VERSION = "emails-1.0"
 REQUIRED_HEADERS = ("From", "To", "Date", "Subject")
 HEADER_RE = re.compile(r"^([A-Za-z-]+):[ \t]*(.*)$")
 
+# [rule] issue #112 follow-up: 'never/not received' must name the parcel. Emails
+# about a missing apology, refund, reply or confirmation email are not delivery
+# complaints, so the phrase is constrained to a parcel object. Both word orders
+# occur: 'never received my parcel' and 'Parcel not received'. A subject that is
+# only 'Not received' is still a non-receipt claim (BARE_NON_RECEIPT_RE).
+_PARCEL_NOUN = r"(?:parcels?|packages?|packs?|orders?|items?|deliver(?:y|ies)|goods|shipments?)"
+_RECEIVE_PHRASE = r"(?:(?:never|not)\s+received|did(?:n't| not)\s+receive)"
+NON_RECEIPT_RE = re.compile(
+    rf"\b{_RECEIVE_PHRASE}\s+(?:(?:my|the|a|an|our|any)\s+)?(?:{_PARCEL_NOUN}|anything|it|them)\b"
+    rf"|\b(?:{_PARCEL_NOUN}|it|them)(?:\s+#?\d{{5}})?(?:\s*[:,]\s*|\s+)"
+    rf"(?:(?:was|were|has|have)\s+)?(?:never|not)\s+(?:been\s+)?received\b",
+    re.I)
+BARE_NON_RECEIPT_RE = re.compile(
+    r"^\s*(?:(?:never|not)\s+received|did(?:n't| not)\s+receive)\s*$", re.I)
+
 # Checked against the subject first, then the body. First match wins.
 CATEGORY_RULES = [
     ("compliment", re.compile(r"\bcompliment", re.I)),
     ("wrong_address", re.compile(r"\bwrong (?:address|block)\b", re.I)),
     ("missing_item", re.compile(r"\bmissing\b", re.I)),
     ("where_is_parcel", re.compile(r"\bwhere is my (?:parcel|order)\b|\bIN_TRANSIT\b", re.I)),
+    # [rule] guide row 'parcel not received': the case log also phrases
+    # non-delivery as 'has not arrived', 'never came' and 'delivery failed'
+    # (issue #61: orders 30561, 24952, 25939), and customers write 'never
+    # received' (issue #112, scenario TS-19, order V1-20401). Kept before
+    # cod_wrong/late so an explicit non-delivery claim is not outranked; the
+    # COD/late rules still win when they alone match.
+    ("where_is_parcel", re.compile(
+        r"\b(?:has(?:n't| not) arrived|never (?:came|arrived|come)"
+        r"|delivery failed|failed delivery|not delivered)\b", re.I)),
+    # [rule] issue #112 follow-up: the receive phrase only counts with a parcel
+    # object, so refund/reply/apology emails are not filed as delivery complaints.
+    ("where_is_parcel", NON_RECEIPT_RE),
+    # [rule] a bare 'Not received' subject is still a non-receipt complaint.
+    ("where_is_parcel", BARE_NON_RECEIPT_RE),
     ("cod_wrong", re.compile(r"\bCOD\b", re.I)),
     ("late", re.compile(r"\blate\b", re.I)),
-    ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b", re.I | re.S)),
+    ("thrown_over_gate", re.compile(r"\bthr(?:ew|own)\b.*\bgate\b|\b(?:damaged?|crushed|smashed|torn|broken)\b", re.I | re.S)),
 ]
 CATEGORIES = [name for name, _ in CATEGORY_RULES] + ["unclassified"]
 
-# 5-digit order number, optional V1-/V2- prefix. Not part of a longer number, amount ($), unit (#) or code.
-ORDER_RE = re.compile(r"(?<![\w$#/.-])(?:(V[12])-)?(\d{5})(?!\d)", re.I)
+# [rule] client Q12: '#' and 'ORD' are agent typing styles, not system markers —
+# they identify the order like a bare number (both systems offered), while only
+# V1-/V2- names the system. Order numbers are written bare, #N, V1-N, v1 N and ORDN.
+# 5-digit order number, optional V1-/V2- prefix (hyphen or space), '#' or 'ORD'
+# prefix. Not part of a longer number or an amount ($). The prefix alternatives
+# carry their own lookbehind so the prefix is consumed as the reference rather
+# than left to block the number; unit numbers (#05-234) and phone/postal digits
+# still never match (too few digits after '#', blocked or oversized otherwise).
+ORDER_RE = re.compile(
+    r"(?:(?:(?<![\w$/.])(V[12])[-\s]|(?<![\w$/.])ORD\s*|(?<![\w$/.])#)|(?<![\w$#/.-]))(\d{5})(?!\d)",
+    re.I,
+)
 BLOCK_BEFORE_RE = re.compile(r"\b(?:blk|block)\s*$", re.I)
 DRIVER_RE = re.compile(r"\bDRV\d{3}\b")
 CORPORATE_RE = re.compile(r"\bMERL-C-\d{4}\b")
@@ -51,6 +90,7 @@ STATUS_CLAIM_RE = re.compile(r"\b(IN_TRANSIT|DELIVERED|RETURNED|FAILED_ATTEMPT)\
 
 
 def _issue(code: str, message: str) -> Dict[str, str]:
+    """One parse issue in the standard {code, message} shape."""
     return {"code": code, "message": message}
 
 
@@ -71,6 +111,8 @@ def _split_headers(text: str) -> Tuple[Dict[str, str], str, int, List[Dict[str, 
 
 
 def classify(subject: str, body: str) -> str:
+    """Complaint category from the first rule that matches the subject, then the body. 'unclassified' if none matches.
+    """
     for text in (subject, body):
         for name, pattern in CATEGORY_RULES:
             if pattern.search(text):
@@ -79,6 +121,7 @@ def classify(subject: str, body: str) -> str:
 
 
 def _span(m: "re.Match[str]", group: int = 0) -> str:
+    """Where a match sits in the body, as a citation locator 'body:char:<start>-<end>'."""
     return f"body:char:{m.start(group)}-{m.end(group)}"
 
 
@@ -221,6 +264,7 @@ def parse_email_file(path: Path, data_dir: Path) -> Tuple[Dict[str, Any], Dict[s
 
 
 def parse_email_dir(email_dir: Path, data_dir: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Parse every .txt email in the folder, sorted by name. Returns the records and one manifest entry per file."""
     records, entries = [], []
     for path in sorted(email_dir.glob("*.txt")):
         record, entry = parse_email_file(path, data_dir)

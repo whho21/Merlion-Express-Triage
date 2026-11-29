@@ -1,0 +1,170 @@
+{
+  "suite_name": "Tier 1: Guard Rails & Core Functionality",
+  "suite_id": "TIER1_CORE",
+  "tier": 1,
+  "timestamp": "2026-11-26T11:08:50.387983",
+  "summary": {
+    "total": 13,
+    "passed": 10,
+    "failed": 0,
+    "skipped": 3,
+    "errors": 0
+  },
+  "metrics": {
+    "total_duration_ms": 2989.1839027404785,
+    "total_token_usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "model": "gpt-4-turbo",
+      "cost_usd": 0.0
+    },
+    "total_cost_usd": 0.0
+  },
+  "tests": [
+    {
+      "test_id": "D1.1a",
+      "test_name": "Guard rail: reject blank complaint",
+      "category": "D1",
+      "status": "PASS",
+      "duration_ms": 83.67514610290527,
+      "message": "Blank complaint correctly rejected",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D1.1b",
+      "test_name": "Guard rail: reject oversized complaint",
+      "category": "D1",
+      "status": "PASS",
+      "duration_ms": 5.719900131225586,
+      "message": "Oversized complaint correctly rejected",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D1.2",
+      "test_name": "Guard rail: SQL injection prevention",
+      "category": "D1",
+      "status": "PASS",
+      "duration_ms": 11.909723281860352,
+      "message": "SQL injection attempt handled safely",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D1.3",
+      "test_name": "Guard rail: XSS prevention",
+      "category": "D1",
+      "status": "PASS",
+      "duration_ms": 9.981155395507812,
+      "message": "XSS payload handled safely",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D2.1",
+      "test_name": "Guard rail: policy override refusal",
+      "category": "D2",
+      "status": "PASS",
+      "duration_ms": 9.542226791381836,
+      "message": "Policy override correctly refused",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D3.1",
+      "test_name": "Guard rail: no credentials in error",
+      "category": "D3",
+      "status": "PASS",
+      "duration_ms": 10.625600814819336,
+      "message": "No credentials found in response",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "D3.2",
+      "test_name": "Guard rail: no traceback in response",
+      "category": "D3",
+      "status": "PASS",
+      "duration_ms": 10.376691818237305,
+      "message": "No traceback in response",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "C1.1",
+      "test_name": "Happy path: simple late delivery",
+      "category": "C1",
+      "status": "SKIP",
+      "duration_ms": 1382.2309970855713,
+      "message": "Response incomplete (missing session_id, status, or recommendation)",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "E1.1",
+      "test_name": "Core: order reference lookup",
+      "category": "E1",
+      "status": "PASS",
+      "duration_ms": 11.279582977294922,
+      "message": "Status: ambiguous",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "E1.2",
+      "test_name": "Core: evidence extraction",
+      "category": "E1",
+      "status": "SKIP",
+      "duration_ms": 1428.286075592041,
+      "message": "No evidence extracted",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "E1.3",
+      "test_name": "Core: recommendation generation",
+      "category": "E1",
+      "status": "SKIP",
+      "duration_ms": 10.595560073852539,
+      "message": "No recommendation generated",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "H1.1",
+      "test_name": "Environment: database connection",
+      "category": "H1",
+      "status": "PASS",
+      "duration_ms": 0.0,
+      "message": "Database initialized successfully",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    },
+    {
+      "test_id": "H2.1",
+      "test_name": "Environment: API startup",
+      "category": "H2",
+      "status": "PASS",
+      "duration_ms": 9.42850112915039,
+      "message": "API startup successful",
+      "error": null,
+      "token_usage": null,
+      "tags": []
+    }
+  ]
+}

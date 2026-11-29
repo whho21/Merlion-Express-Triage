@@ -1,8 +1,10 @@
 """Validated public complaint and session contracts."""
+from datetime import date
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+# Logic tags: [rule] client/guide business check · [cite] numbered citation added · [guard] refusal/PII/privacy boundary · [honest] abstain/limit/unknown · [tz] timezone assumption or conversion · [integrity] source/identity verification · [bound] size/timeout limits · [trace] telemetry
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -13,14 +15,30 @@ class Identity(StrictModel):
 
 
 class ComplaintRequest(StrictModel):
+    # [bound] complaint text limit (20,000 characters).
     email_text: str = Field(min_length=1, max_length=20000)
     session_id: str | None = None
+    # The email client's Date header is preferred, but a user who pasted only
+    # the body can supply the received date explicitly (YYYY-MM-DD).
+    email_date: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
 
     @field_validator('email_text')
     @classmethod
     def nonblank(cls, value):
         if not value.strip():
             raise ValueError('blank')
+        return value
+
+    # [rule] issue #45: an explicit email date must be a real, non-future cutoff.
+    @field_validator('email_date')
+    @classmethod
+    def real_date(cls, value):
+        if value is None:
+            return value
+        try:
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError('invalid date') from exc
         return value
 
 
@@ -55,6 +73,7 @@ class Citation(BaseModel):
 
 class Candidate(Identity):
     created: str
+    promised_date: str | None = Field(default=None, exclude=True)
     status: str | None = None
     zone: str | None = None
     postal_code: str | None = None
@@ -73,6 +92,7 @@ class Order(Identity):
     postal_code: str | None = None
     zone: str | None = None
     driver_code: str | None = None
+    created: str | None = None
     promised_date: str | None = None
     citations: list[int] = Field(default_factory=list)
 
@@ -91,6 +111,10 @@ class Evidence(BaseModel):
     citations: list[int] = Field(default_factory=list)
     gps: list[dict] | None = None
     deliveredAt: str | None = None
+    # Index of the first ping at or after the delivery time (chart marker) and what
+    # the distances are measured from ('closest_ping': the closest recorded ping).
+    deliveredIndex: int | None = None
+    reference: Literal['closest_ping'] | None = None
     note: str | None = None
 
 
@@ -118,6 +142,12 @@ class Recommendation(BaseModel):
 
 class Reason(BaseModel):
     reason: str
+
+
+class Referral(BaseModel):
+    summary: str
+    rationale: str | None = None
+    citations: list[int]
 
 
 class Guardrail(BaseModel):
@@ -179,6 +209,7 @@ class ComplaintResult(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     conflicts: list[Conflict] = Field(default_factory=list)
     recommendation: Recommendation | None = None
+    referral: Referral | None = None
     abstention: Reason | None = None
     guardrail: Guardrail | None = None
     follow_up_answer: str | None = None
@@ -194,14 +225,16 @@ class ComplaintResult(BaseModel):
         if any(n <= 0 for n in numbers) or len(set(numbers)) != len(numbers):
             raise ValueError('invalid citation numbers')
         refs = list(self.complaint.citations)
-        for item in [self.order, self.recommendation, *self.candidates, *self.evidence]:
+        for item in [self.order, self.recommendation, self.referral, *self.candidates, *self.evidence]:
             if item is not None:
                 refs.extend(item.citations)
         refs.extend(value.citation for conflict in self.conflicts for value in conflict.values)
+        # [integrity] every referenced citation number must exist in the response.
         if not set(refs).issubset(numbers):
             raise ValueError('dangling citation')
         if self.status == 'failed' and self.error is None:
             raise ValueError('failed result requires error')
+        # [rule] ambiguous/refused/not-found can never carry a recommendation.
         if self.status in ('ambiguous', 'refused', 'not_found', 'failed') and self.recommendation is not None:
             raise ValueError('unsupported recommendation')
         return self

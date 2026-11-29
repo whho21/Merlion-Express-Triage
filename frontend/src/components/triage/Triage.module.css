@@ -76,6 +76,38 @@
   border-color: var(--critical);
 }
 
+/* Issue #45: fallback cutoff when the pasted email has no Date: header */
+.dateRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.dateLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dateInput {
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+}
+
+.dateHelp {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  max-width: 520px;
+}
+
 .formFooter {
   display: flex;
   justify-content: space-between;
@@ -227,16 +259,86 @@
   gap: var(--space-4);
 }
 
+/* Narrow screens: one column in reading order, nothing pinned, so no box can
+   cover the screen on a phone. */
 .resultGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   align-items: start;
 }
 
-@media (max-width: 1100px) {
+/* Phones and narrow windows: decision first, then the follow-up thread, then the
+   evidence and order details, so asking a question never needs a long scroll. */
+@media (max-width: 1179px) {
+  .resultGrid > .mainCol,
+  .resultGrid > .sideCol {
+    display: contents;
+  }
+
+  .decisionCard,
+  .clarifyCard {
+    order: -2;
+  }
+
+  .threadCard,
+  .sidePanel {
+    order: -1;
+  }
+}
+
+/* Wide screens: a fixed-height workspace. The left column scrolls under a pinned
+   decision; the right column keeps the follow-up input in view. 1180px, not 1024px:
+   with the 240px navigation, 1024px leaves the left column too narrow to read. */
+@media (min-width: 1180px) {
   .resultGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 460px);
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    align-items: stretch;
+  }
+
+  .mainCol {
+    overflow-y: auto;
+    padding-right: var(--space-3);
+    padding-bottom: var(--space-4);
+  }
+
+  /* The workspace fills the rest of the window (Pages .pageFit). */
+  .result {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The side column never scrolls: the order card, then one tabbed panel that
+     takes the remaining height (John, 25 Nov). */
+  .sideCol {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sidePanel {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* One scrollbar only: the open Sources / claims lists grow in place and the
+     side column scrolls, instead of a scroll box inside a scroll box. */
+  .foldBody {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* Pin the decision only when there is height to spare for the evidence below it. */
+@media (min-width: 1180px) and (min-height: 700px) {
+  .decisionCard {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    box-shadow: 0 6px 14px -10px rgb(0 0 0 / 0.35);
   }
 }
 
@@ -246,6 +348,10 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+}
+
+.sideCol {
+  gap: var(--space-3);
 }
 
 .sideCard,
@@ -423,6 +529,11 @@
 
 .evCard {
   padding: var(--space-4);
+}
+
+/* An evidence card with a chart (GPS) takes the full row so the chart is readable. */
+.evWide {
+  grid-column: 1 / -1;
 }
 
 .evHead {
@@ -656,4 +767,534 @@
 
 .chip:hover {
   border-color: var(--brand-500);
+}
+
+/* active-case bar: replaces the email form while a case is open */
+.caseBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.caseBarStatus {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.caseBarActions {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.caseEmail {
+  position: relative;
+}
+
+.caseEmail > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.caseEmail > summary::-webkit-details-marker {
+  display: none;
+}
+
+.caseEmailText {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  width: min(560px, 90vw);
+  max-height: 50vh;
+  overflow: auto;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* decision card tabs */
+.decisionCard {
+  padding-top: var(--space-2);
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-3);
+}
+
+.tab {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--brand-900);
+}
+
+.tabActive {
+  color: var(--brand-900);
+  border-bottom-color: var(--brand-500);
+}
+
+/* one-line verification summary */
+.checkStrip {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.checkItem {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+.check_found {
+  color: var(--good-text);
+  border-color: #b9e0b9;
+  background: #eef8ee;
+}
+
+.check_partial,
+.check_ambiguous {
+  color: #7a4e00;
+  border-color: #f3d48f;
+  background: #fff7e6;
+}
+
+.check_failed {
+  color: #a02626;
+  border-color: #efc3c2;
+  background: #fcefee;
+}
+
+/* suggested customer reply */
+.replyDraft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.replyArea {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+  background: #fff;
+}
+
+.replyActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.replyActions .mutedText {
+  margin: 0;
+}
+
+.replyActions .btn,
+.replyActions button {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* high-contrast identity reminder (PDPA) */
+.identityWarn {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin: var(--space-2) 0 0;
+  padding: 6px var(--space-3);
+  border: 1px solid #d99a00;
+  border-left: 4px solid #a86b00;
+  border-radius: var(--radius-sm);
+  background: #fff4d6;
+  color: #4a3200;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.replyDraft .identityWarn {
+  margin-top: 0;
+}
+
+/* compact order card */
+.orderCard {
+  padding: var(--space-3) var(--space-4);
+  flex: none;
+}
+
+.orderCard .h3 {
+  margin-bottom: var(--space-1);
+}
+
+.orderFacts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.orderFacts dt {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.orderFacts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.orderFactWide {
+  grid-column: 1 / -1;
+}
+
+/* claims and sources fold away so they never push the follow-up input off screen */
+.sideFolds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.fold {
+  padding: 0;
+}
+
+.foldSummary {
+  cursor: pointer;
+  padding: var(--space-2) var(--space-4);
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.foldBody {
+  padding: 0 var(--space-4) var(--space-3);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* follow-up thread */
+.threadCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.threadWrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.threadWrap .kicker {
+  margin-bottom: var(--space-1);
+}
+
+.thread {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+@media (min-width: 1180px) {
+  .threadCard {
+    flex: 1 0 auto;
+    min-height: 340px;
+  }
+
+  .threadWrap {
+    flex: 1;
+  }
+
+  .thread {
+    flex: 1;
+    min-height: 120px;
+    max-height: none;
+  }
+
+  .followBox {
+    margin-top: auto;
+  }
+
+  /* One swipeable row of chips in the side panel, so the thread keeps its room. */
+  .followBox .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .followBox .chip {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 92%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.msgUser {
+  align-self: flex-end;
+  background: var(--brand-100);
+  color: var(--brand-900);
+}
+
+.msgAssistant {
+  align-self: flex-start;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.msgSystem {
+  align-self: center;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.msgWho {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.msgHelp {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.msgPending {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.spinnerSm {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--brand-100);
+  border-top-color: var(--brand-500);
+  animation: spin 0.9s linear infinite;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinnerSm {
+    animation: none;
+  }
+}
+
+.followBox {
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+
+/* ---- 25 Nov: one-screen workspace ---------------------------------------- */
+
+/* Tabbed side panel: Follow-up, Sources, Claims */
+.sidePanel {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.sidePanel .tabs {
+  margin-bottom: var(--space-2);
+  flex: none;
+}
+
+.sideBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-height: 0;
+}
+
+.sideBody[hidden],
+.sideScroll[hidden] {
+  display: none;
+}
+
+.sideScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+@media (max-width: 1179px) {
+  .sideScroll {
+    max-height: 50vh;
+  }
+}
+
+/* Evidence: one line each, details on demand */
+.evList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1, #fff);
+}
+
+.evRow {
+  position: relative;
+  border-top: 1px solid var(--border);
+}
+
+.evRow:first-child {
+  border-top: 0;
+}
+
+.evRowHead {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px minmax(120px, 170px) 90px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 128px 8px var(--space-3);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.evRowHead:disabled {
+  cursor: default;
+}
+
+.evRowHead:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.evRowTitle {
+  font-weight: 650;
+  font-size: var(--text-sm);
+}
+
+.evRowStatus {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.evRowSummary {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.evRowSummaryOpen {
+  white-space: normal;
+}
+
+.evRowMore {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--brand-500);
+}
+
+.evRowRefs {
+  position: absolute;
+  right: var(--space-3);
+  top: 10px;
+  width: 108px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.evRowBody {
+  padding: 0 var(--space-4) var(--space-3) calc(22px + var(--space-3) + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (max-width: 700px) {
+  .evRowHead {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+
+  .evRowSummary {
+    grid-column: 2 / -1;
+    white-space: normal;
+  }
+
+  .evRowMore {
+    display: none;
+  }
+}
+
+/* Limitations: one line until opened */
+.limitSummary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--text-primary);
 }

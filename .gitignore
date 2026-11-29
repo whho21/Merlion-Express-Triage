@@ -8,6 +8,9 @@ data/*
 .env.*
 *.pem
 !.env.example
+# Frontend build profiles hold only non-secret VITE_ settings (D, 17 Nov; see frontend/README.md).
+!frontend/.env.demo
+!frontend/.env.live
 
 # local artifacts
 *.db
@@ -25,3 +28,4 @@ frontend/node_modules/
 frontend/dist/
 output/*
 !output/README.md
+

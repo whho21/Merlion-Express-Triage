@@ -6,7 +6,7 @@
 
 Work in the course submission repository: `https://github.com/fde-sctp-aieng-FT-Cohort1/team2_merlion_express`. Application code, deliverables, feature branches, PRs, CI and checkpoint commits belong here. Merge finished work into its `main` before each deadline. In the local clone, the instructor remote is named `instructor`; name it explicitly in commands so there is no ambiguity.
 
-Follow the client brief, checkpoint list and harness checklist in this repository. Use `docs/01-Plans_Status/Capstone_TEAM_PLAN_v0.5.md` for the current proposed plan, `docs/02-Design/contracts.md` for shared interfaces, individual task lists for status and `docs/01-Plans_Status/delivery_RID.md` for risks, issues and decisions. If an accepted decision changes the plan, update the plan or link the decision. Keep client data, keys and client-bearing output out of Git.
+Follow the client brief, checkpoint list and harness checklist in this repository. Use `docs/01-Plans_Status/Capstone_TEAM_PLAN_v0.6.md` for the current proposed plan, `docs/02-Design/contracts.md` for shared interfaces, individual task lists for status and `docs/01-Plans_Status/delivery_RID.md` for risks, issues and decisions. If an accepted decision changes the plan, update the plan or link the decision. Keep client data, keys and client-bearing output out of Git.
 
 ## 2. One-time local setup
 
@@ -59,7 +59,7 @@ If another contributor also pushed to this branch, first merge its remote update
 
 ### Step 3 — Implement and check the day's work
 
-Read the current plan (`Capstone_TEAM_PLAN_v0.5.md`), your task list, affected contracts and relevant handoffs. Confirm the deliverable and acceptance checks, then implement on the task branch. Keep instructor baseline Markdown files in the project root unchanged; put team documentation under `docs/` or `scripts/` as appropriate.
+Read the current plan (`Capstone_TEAM_PLAN_v0.6.md`), your task list, affected contracts and relevant handoffs. Confirm the deliverable and acceptance checks, then implement on the task branch. Keep instructor baseline Markdown files in the project root unchanged; put team documentation under `docs/` or `scripts/` as appropriate.
 
 Run the checks relevant to the change. For a frontend change, for example:
 
@@ -233,7 +233,7 @@ The developer owns the final review and test result even when an agent wrote or 
 
 ## 6. PR review and merge
 
-Default reviewer is the main consumer of the change; add another affected owner when a PR changes a shared interface. Named owners: A/Ralph, B/Jenn Fang, C/John, D/Jeffrey and E/Ho Wai Hong; see the v0.5 plan for scope.
+Default reviewer is the main consumer of the change; add another affected owner when a PR changes a shared interface. Named owners: A/Ralph, B/Jenn Fang, C/John, D/Jeffrey and E/Ho Wai Hong; see the v0.6 plan for scope.
 
 | Author role | Default reviewer | Add when the interface is affected |
 |---|---|---|

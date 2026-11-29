@@ -33,6 +33,7 @@ MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp
 
 
 def _now() -> str:
+    """Current UTC time in ISO format, to the second."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -40,6 +41,7 @@ class Extractor:
     """Wraps cache + model call so every image goes through the same path."""
 
     def __init__(self, out_dir: Path, cfg: Dict[str, Optional[str]], call: Optional[Callable[..., Any]] = None):
+        """Set up the answer cache and telemetry log in out_dir. `call` replaces the real model call in tests."""
         self.cache = ExtractionCache(out_dir / "cache")
         self.telemetry = out_dir / "telemetry.jsonl"
         self.cfg = cfg
@@ -47,6 +49,8 @@ class Extractor:
         self.counts = Counter()
 
     def read(self, path: Path, *, prompt: str, prompt_version: str, tool: str, source_id: str):
+        """Read one image with the vision model, or reuse the cached answer. Returns (answer or None, image sha256,
+        extraction details incl. cache hit/miss and any error)."""
         raw = path.read_bytes()
         sha = hashlib.sha256(raw).hexdigest()
         model = self.cfg["model"]
@@ -80,10 +84,12 @@ class Extractor:
 
 
 def _ref(data_dir: Path, path: Path) -> str:
+    """The image path relative to the package folder, as used in citations."""
     return source_ref(path, data_dir)
 
 
 def list_images(data_dir: Path, limit: Optional[int]) -> Dict[str, List[Path]]:
+    """The POD card and rate card images to read. `limit` keeps only the first N POD cards (smoke test)."""
     pods = sorted(p for p in (data_dir / POD_DIR).glob("*") if p.is_file())
     rates = sorted(p for p in (data_dir / RATE_DIR).glob("*") if p.is_file())
     return {"pod": pods[:limit] if limit else pods, "ratecard": rates}
@@ -92,12 +98,15 @@ def list_images(data_dir: Path, limit: Optional[int]) -> Dict[str, List[Path]]:
 def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Optional[str] = None,
         cfg: Optional[Dict[str, Optional[str]]] = None, call: Optional[Callable[..., Any]] = None,
         reference: Optional[Reference] = None) -> Dict[str, Any]:
+    """Read every POD card and rate card, check POD fields against the SQL reference, write pod_records.jsonl,
+    rate_cards.jsonl and image_manifest.json, and return the manifest."""
     images = list_images(data_dir, limit)
     out_dir.mkdir(parents=True, exist_ok=True)
     ex = Extractor(out_dir, cfg or llm.settings(Path.cwd()), call)
     entries: List[Dict[str, Any]] = []
     pods: List[Dict[str, Any]] = []
     cards: List[Dict[str, Any]] = []
+    eye_checks = pod.load_eye_checks()  # a person's verified reads, applied per exact scan (sha256)
 
     if only in (None, "pod"):
         for path in images["pod"]:
@@ -110,6 +119,7 @@ def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Opt
                                       file_system=system, file_order_id=order_id, ref=reference, extraction=meta)
             if not m:
                 record["flags"].append("file_name_not_POD_vN_order")
+            pod.apply_eye_checks(record, eye_checks)
             pods.append(record)
             entries.append({"source_id": source_id, "kind": "pod", "ref": record["image_ref"], "sha256": sha,
                             "status": record["status"], "flags": record["flags"], "cache": meta["cache"],
@@ -144,7 +154,8 @@ def run(data_dir: Path, out_dir: Path, *, limit: Optional[int] = None, only: Opt
         "pod": {"images": len(pods), "status": dict(Counter(r["status"] for r in pods)),
                 "all_key_fields_match_sql": sum(1 for r in validated if all(
                     r["validation"]["matches_sql"].get(k) for k in ("order", "delivered_at", "driver", "postal_code"))),
-                "flags": dict(Counter(f.split(":")[0] for r in pods for f in r["flags"]))},
+                "flags": dict(Counter(f.split(":")[0] for r in pods for f in r["flags"])),
+                "eye_checks_applied": sum(len(r.get("eye_checks") or []) for r in pods)},
         "ratecard": {"images": len(cards), "status": dict(Counter(c["status"] for c in cards)),
                      "effective_from": [c.get("effective_from") for c in cards]},
         "calls": dict(ex.counts),
@@ -175,6 +186,7 @@ def record_spend(out_dir: Path, model: str, counts: Counter, tool: str = "extrac
 
 
 def dry_run(data_dir: Path, out_dir: Path, limit: Optional[int], only: Optional[str], cfg: Dict[str, Optional[str]]) -> Dict[str, Any]:
+    """Count how many images are already cached and how many would be sent to the model. No API call, no cost."""
     images = list_images(data_dir, limit)
     cache = ExtractionCache(out_dir / "cache")
     plan = Counter()
@@ -188,6 +200,7 @@ def dry_run(data_dir: Path, out_dir: Path, limit: Optional[int], only: Optional[
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Command-line entry for image reading. Refuses to run without the team key; --dry-run only counts."""
     parser = argparse.ArgumentParser(description="Extract POD cards and rate cards with the class vision model.")
     parser.add_argument("--data", type=Path, default=None,
                         help="package folder (default: data/team2_merlion_express_package if present, else data)")

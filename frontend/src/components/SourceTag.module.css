@@ -1,0 +1,31 @@
+.tag {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 10px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border: 1px solid;
+}
+
+.live {
+  color: #064d06;
+  background: #e3f5e3;
+  border-color: #a9d8a9;
+}
+
+.demo {
+  color: #6b4500;
+  background: #fff3d6;
+  border-color: #f0d08a;
+}
+
+.off {
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}

@@ -1,0 +1,101 @@
+{
+  "timestamp": "2026-11-24T03:16:40.871525",
+  "tier": 1,
+  "execution_time_ms": 123.89063835144043,
+  "suites": [
+    {
+      "suite_name": "Happy Path & Core Functionality (C1, E1)",
+      "suite_id": "TIER1_HAPPY_PATH",
+      "tier": 1,
+      "timestamp": "2026-11-24T03:16:40.871540",
+      "summary": {
+        "total": 5,
+        "passed": 0,
+        "failed": 5,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {
+        "total_duration_ms": 122.72500991821289,
+        "total_token_usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "model": "gpt-4-turbo",
+          "cost_usd": 0.0
+        },
+        "total_cost_usd": 0.0
+      },
+      "tests": [
+        {
+          "test_id": "C1.1",
+          "test_name": "Happy path: simple late delivery case",
+          "category": "C1",
+          "status": "FAIL",
+          "duration_ms": 97.17941284179688,
+          "message": "Expected 200, got 422: {\"request_id\":\"req-af1958b5d84a44238af2ff2cb5d60fe8\",\"error\":{\"code\":\"VALIDATION_ERROR\",\"message\":\"T",
+          "error": null,
+          "token_usage": null,
+          "tags": []
+        },
+        {
+          "test_id": "E1.1",
+          "test_name": "Core functionality: order reference lookup",
+          "category": "E1",
+          "status": "FAIL",
+          "duration_ms": 5.179882049560547,
+          "message": "Expected 200, got 422",
+          "error": null,
+          "token_usage": null,
+          "tags": []
+        },
+        {
+          "test_id": "E1.2",
+          "test_name": "Core functionality: evidence extraction",
+          "category": "E1",
+          "status": "FAIL",
+          "duration_ms": 5.407810211181641,
+          "message": "Expected 200, got 422",
+          "error": null,
+          "token_usage": null,
+          "tags": []
+        },
+        {
+          "test_id": "E1.3",
+          "test_name": "Core functionality: recommendation generation",
+          "category": "E1",
+          "status": "FAIL",
+          "duration_ms": 4.703283309936523,
+          "message": "Expected 200, got 422",
+          "error": null,
+          "token_usage": null,
+          "tags": []
+        },
+        {
+          "test_id": "E1.4",
+          "test_name": "Core functionality: session persistence",
+          "category": "E1",
+          "status": "FAIL",
+          "duration_ms": 5.023479461669922,
+          "message": "Could not create session: 422",
+          "error": null,
+          "token_usage": null,
+          "tags": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total_tests": 5,
+    "passed": 0,
+    "failed": 5,
+    "skipped": 0,
+    "errors": 0,
+    "pass_rate": "0.0%"
+  },
+  "cost": {
+    "total_usd": "$0.0000",
+    "note": "Tracks LLM API usage only (GPT-4 Turbo pricing)"
+  }
+}

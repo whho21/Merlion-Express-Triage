@@ -28,11 +28,15 @@ HTTP = build_opener(ProxyHandler({}))  # Loopback probes must never use an exter
 
 
 def mark(ok: bool, message: str) -> None:
-    print(f"[{'✅' if ok else ' '}] {message}", flush=True)
+    print(f"[{'✅' if ok else '❌ '}] {message}", flush=True)
 
 
 def note(message: str) -> None:
-    print(f"[⚠️ ] {message}", flush=True)
+    print(f"[❗️] {message}", flush=True)
+
+
+def info(message: str) -> None:
+    print(f"[ ℹ️  ] {message}", flush=True)
 
 
 def port_number(value: str) -> int:
@@ -47,6 +51,8 @@ def arguments(argv=None):
     parser.add_argument("--mysql-mode", choices=("auto", "local", "docker"), default="auto",
                         help="Reuse a running local MySQL by default; otherwise use Docker.")
     parser.add_argument("--skip-mysql", action="store_true", help="Leave database management to the operator.")
+    parser.add_argument("--skip-data-check", action="store_true",
+                        help="Skip the read-only database data check (database/check_clean_data.py).")
     parser.add_argument("--no-frontend", action="store_true", help="Check prerequisites, then start only API and optional MySQL.")
     parser.add_argument("--frontend-mode", choices=("demo", "live"), default="demo")
     parser.add_argument("--api-port", type=port_number, default=8000)
@@ -114,9 +120,12 @@ def local_mysql_running() -> bool:
 def preflight(args) -> bool:
     checks = []
 
-    def check(ok, message):
+    def check(ok, message, *, informational=False):
         checks.append(ok)
-        mark(ok, message)
+        if informational:
+            info(message)
+        else:
+            mark(ok, message)
 
     check(sys.version_info >= (3, 11), "Python 3.11+ (3.13 recommended)")
     check(sys.prefix != sys.base_prefix, "Project virtual environment selected")
@@ -153,8 +162,8 @@ def preflight(args) -> bool:
     if not args.skip_mysql:
         if args.mysql_mode != "docker" and local_mysql_running():
             args._mysql_backend = "local"
-            check(True, "Existing MySQL responding on 127.0.0.1:3306; Docker not required")
-            note("Reusing the existing server without restarting it. Authentication/schema checks remain in the database setup guide.")
+            check(True, "Existing MySQL responding on 127.0.0.1:3306; Docker not required", informational=True)
+            info("Reusing the existing server without restarting it. Authentication/schema checks remain in the database setup guide.")
         elif args.mysql_mode == "local":
             check(False, "Local MySQL not responding on 127.0.0.1:3306")
             note("Start your local MySQL service, then rerun startup. Docker is not required in local mode.")
@@ -247,6 +256,28 @@ def start_database(args) -> None:
         start_mysql()
 
 
+def check_database_data(args) -> None:
+    """Run database/check_clean_data.py: connectivity probe plus the counts that
+    must not be null (clean-case enrichment, weekly views) after a rebuild."""
+    try:
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "database" / "check_clean_data.py")],
+            cwd=ROOT, capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, PYTHONUNBUFFERED="1"))
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Database data check timed out; is MySQL accepting connections?") from exc
+    for line in (result.stdout + result.stderr).splitlines():
+        print(f"    {line}", flush=True)
+    if result.returncode == 0:
+        mark(True, "Database data check passed (row counts and enrichment)")
+    elif result.returncode == 2:
+        raise RuntimeError("Database data check could not connect; check CAPSTONE_DB_* and that MySQL is running.")
+    elif args.frontend_mode == "live":
+        raise RuntimeError("Database data check failed; follow its hints above before live startup.")
+    else:
+        note("Database data check failed; demo mode continues, but live flows will be limited.")
+
+
 def launch(argv, cwd: Path, env, log_path: Path):
     options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     with log_path.open("w", encoding="utf-8") as log:
@@ -302,10 +333,15 @@ def main(argv=None) -> int:
     try:
         if not args.skip_mysql:
             start_database(args)
+            if not args.skip_data_check:
+                check_database_data(args)
         log_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
         print(f"Service logs: {log_dir}", flush=True)
         env = dict(os.environ, PYTHONUNBUFFERED="1", CAPSTONE_FRONTEND_PORT=str(args.frontend_port))
-        api_args = [sys.executable, "-m", "uvicorn", "backend.api_service.app:app", "--host", "127.0.0.1", "--port", str(args.api_port)]
+        api_target = "backend.api_service.app:create_live_app" if args.frontend_mode == "live" else "backend.api_service.app:app"
+        api_args = [sys.executable, "-m", "uvicorn", api_target, "--host", "127.0.0.1", "--port", str(args.api_port)]
+        if args.frontend_mode == "live":
+            api_args.append("--factory")
         if args.reload:
             api_args.extend(["--reload", "--reload-dir", str(ROOT / "backend")])
         api = launch(api_args, ROOT, env, log_dir / "api.log")
@@ -314,15 +350,23 @@ def main(argv=None) -> int:
         if health.get("service") != "merlion-express-api":
             raise RuntimeError("API health returned an unexpected service identity.")
         mark(True, f"API process responding: http://127.0.0.1:{args.api_port}/docs")
-        if not all(health.get("features", {}).get(k) for k in ("triage", "weekly", "sessions")):
-            note("API bootstrap only: complaint, weekly and session capabilities are not all ready.")
-            if not args.no_frontend and args.frontend_mode == "live":
-                raise RuntimeError("Live UI startup blocked: implement triage, weekly and sessions before selecting live mode.")
+        features = health.get("features", {})
+        ready = {"triage": bool(features.get("triage") and features.get("sessions")),
+                 "weekly": bool(features.get("weekly"))}
+        if args.frontend_mode == "live":
+            for name, available in ready.items():
+                mark(available, f"Live {name} flow {'enabled' if available else 'unavailable'}")
+            if not ready["triage"]:
+                note("Triage needs sessions and read access to a seeded orders table; check CAPSTONE_DB_* and database setup.")
+                note(f"Database readiness diagnosis: {log_dir / 'api.log'}")
+            if not args.no_frontend and not any(ready.values()):
+                raise RuntimeError("Live UI startup blocked: no end-to-end flows are ready.")
         if not args.no_frontend:
             env.update(VITE_USE_MOCK="true" if args.frontend_mode == "demo" else "false",
-                       VITE_API_BASE_URL=f"http://127.0.0.1:{args.api_port}")
+                       VITE_API_FEATURES=",".join(name for name, available in ready.items() if available) if args.frontend_mode == "live" else "",
+                       VITE_API_BASE_URL="", VITE_API_PROXY_TARGET=f"http://127.0.0.1:{args.api_port}")
             vite = launch([shutil.which("node"), str(FRONTEND / "node_modules/vite/bin/vite.js"),
-                           "--host", "127.0.0.1", "--port", str(args.frontend_port), "--strictPort"],
+                           "--mode", args.frontend_mode, "--host", "127.0.0.1", "--port", str(args.frontend_port), "--strictPort"],
                           FRONTEND, env, log_dir / "frontend.log")
             children.append(vite)
             wait_http(vite, f"http://127.0.0.1:{args.frontend_port}")
@@ -337,7 +381,7 @@ def main(argv=None) -> int:
         print("\nStopping app processes...", flush=True)
         return 0
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        print(f"[ ] {exc}", file=sys.stderr, flush=True)
+        print(f"[❌ ] {exc}", file=sys.stderr, flush=True)
         return 1
     finally:
         for child in reversed(children):
@@ -347,7 +391,7 @@ def main(argv=None) -> int:
                 note("Could not fully stop one owned process; inspect this launch's logs/processes.")
         if not args.skip_mysql:
             if getattr(args, "_mysql_backend", "docker") == "local":
-                note("Existing MySQL is left running; manage it with your local database tools.")
+                info("Existing MySQL is left running; manage it with your local database tools.")
             else:
                 note("Docker MySQL is not stopped by this launcher. To stop it if running: docker compose stop mysql")
 

@@ -194,6 +194,78 @@ class VectorIndexTests(unittest.TestCase):
         self.assertEqual(model, "text-embedding-3-small")
         self.assertEqual(captured, ["[NAME] at [ADDRESS]: parcel late"])
 
+    # --- 24 Nov team decision: search runs online by default ----------------------------------------------------------
+    def spend_rows(self):
+        log = self.out / "spend_log.jsonl"
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    def test_default_model_is_online_with_the_key_and_local_without(self):
+        from backend.unstructured import llm
+        with mock.patch.object(llm, "settings", return_value={"api_key": "k", "base_url": "u", "model": "m",
+                                                               "embed_model": None}):
+            embed, model = vector_index.make_embedder(self.out, tool="embed_index")
+        self.assertEqual(model, llm.DEFAULT_EMBED_MODEL)
+        self.assertIsNotNone(embed)
+        with mock.patch.object(llm, "settings", return_value={"api_key": None, "base_url": "u", "model": "m",
+                                                               "embed_model": None}):
+            self.assertEqual(vector_index.make_embedder(self.out, tool="embed_index"), (None, vector_index.LOCAL_MODEL))
+        with mock.patch.object(llm, "settings", return_value={"api_key": "k", "base_url": "u", "model": "m",
+                                                               "embed_model": vector_index.LOCAL_MODEL}):
+            self.assertEqual(vector_index.make_embedder(self.out, tool="embed_index"), (None, vector_index.LOCAL_MODEL))
+
+    def test_live_query_gets_one_short_attempt_and_is_logged_as_spend(self):
+        from backend.unstructured import llm
+        seen = []
+
+        def fake_embed_texts(texts, **kwargs):
+            seen.append(kwargs)
+            return [[1.0, 0.0] for _ in texts], {"prompt_tokens": 2, "completion_tokens": 0}
+        cfg = {"api_key": "k", "base_url": "u", "model": "m", "embed_model": "text-embedding-3-small"}
+        with mock.patch.object(llm, "settings", return_value=cfg), \
+                mock.patch.object(llm, "embed_texts", side_effect=fake_embed_texts):
+            vector_index.make_embedder(self.out, tool="embed_query")[0](["missing item"])
+            vector_index.make_embedder(self.out, tool="embed_index")[0](["chunk"])
+        self.assertEqual((seen[0]["timeout"], seen[0]["max_attempts"]), (vector_index.QUERY_TIMEOUT_S, 1))
+        self.assertNotIn("timeout", seen[1])  # an index build keeps the normal retries
+        rows = self.spend_rows()  # build runs are logged once by build_index, so only the live query is here
+        self.assertEqual([(r["tool"], r["model"], r["paid_calls"], r["prompt_tokens"]) for r in rows],
+                         [("embed_query", "text-embedding-3-small", 1, 2)])
+        self.assertIsNotNone(rows[0]["est_cost_usd"])  # a priced model (2 tokens round to US$0.000000 at 6 places)
+
+    def test_settings_come_from_the_repo_env_wherever_the_command_starts(self):
+        from backend.unstructured import llm
+        with mock.patch.object(llm, "settings", return_value={"api_key": None, "base_url": "u", "model": "m",
+                                                               "embed_model": None}) as settings:
+            vector_index.make_embedder(self.out, tool="embed_index")
+        settings.assert_called_once_with(vector_index.REPO_ROOT)
+
+    def test_paid_model_failure_in_build_index_prints_the_local_model_hint(self):
+        import contextlib
+        import io
+        from backend.unstructured import build_index
+
+        def failing(texts):
+            raise vector_index.VectorUnavailable("EMBED_HTTP_429", "no credit")
+        err = io.StringIO()
+        with mock.patch.object(vector_index, "make_embedder", return_value=(failing, "text-embedding-3-small")), \
+                contextlib.redirect_stderr(err):
+            code = build_index.main(["--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("A_EMBED_MODEL=local-tfidf-chargram-v1", err.getvalue())
+        self.assertFalse((self.out / "spend_log.jsonl").exists())
+
+    def test_failed_live_query_is_logged_and_raises_its_code(self):
+        from backend.unstructured import llm
+        cfg = {"api_key": "k", "base_url": "u", "model": "m", "embed_model": "text-embedding-3-small"}
+        with mock.patch.object(llm, "settings", return_value=cfg), \
+                mock.patch.object(llm, "embed_texts", side_effect=llm.LLMError("NETWORK", "timed out")):
+            embed, _ = vector_index.make_embedder(self.out, tool="embed_query")
+            with self.assertRaises(vector_index.VectorUnavailable) as caught:
+                embed(["late"])
+        self.assertEqual(caught.exception.code, "EMBED_NETWORK")
+        self.assertEqual([(r["tool"], r["paid_calls"], r["failed_calls"]) for r in self.spend_rows()],
+                         [("embed_query", 0, 1)])
+
     # --- PR #13 review P2: damaged index files fall back to keyword, never crash -------------------------------------
     def assertFallsBack(self, code):
         vector_index._CACHE.clear()

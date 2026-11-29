@@ -5,7 +5,7 @@ import { useCallback, useMemo, useReducer } from 'react';
 import { submitComplaint, sendFollowUp, getSession } from '../api/client.js';
 import { initialTriageState, triageReducer } from '../reducers/triageReducer.js';
 import { TriageContext } from './triageContextObject.js';
-import { rememberSession, readRememberedSession } from '../utils/session.js';
+import { rememberSession, readRememberedSession, rememberRecent } from '../utils/session.js';
 
 export function TriageProvider({ children }) {
   const [state, dispatch] = useReducer(triageReducer, initialTriageState);
@@ -15,6 +15,7 @@ export function TriageProvider({ children }) {
     try {
       const result = await call();
       rememberSession(result.session_id);
+      rememberRecent(result);
       dispatch({ type: 'requestSucceeded', result, userText });
     } catch (error) {
       dispatch({ type: 'requestFailed', error });
@@ -24,11 +25,12 @@ export function TriageProvider({ children }) {
   const actions = useMemo(
     () => ({
       setEmailText: (text) => dispatch({ type: 'setEmailText', text }),
+      setEmailDate: (value) => dispatch({ type: 'setEmailDate', value }),
 
-      submit: ({ emailText, simulateFailure = false }) =>
+      submit: ({ emailText, emailDate, simulateFailure = false }) =>
         run(
-          { kind: 'submit', payload: { emailText, simulateFailure } },
-          () => submitComplaint({ emailText, simulateFailure }),
+          { kind: 'submit', payload: { emailText, emailDate, simulateFailure } },
+          () => submitComplaint({ emailText, emailDate, simulateFailure }),
           'Complaint email submitted',
         ),
 
@@ -51,8 +53,10 @@ export function TriageProvider({ children }) {
         if (kind === 'followUp') return run(lastRequest, () => sendFollowUp(payload));
       },
 
-      recover: async () => {
-        const id = readRememberedSession();
+      // Resume a saved session: the latest one, or a specific one picked from the
+      // recent-sessions menu.
+      recover: async (sessionId) => {
+        const id = sessionId ?? readRememberedSession();
         if (!id) {
           dispatch({ type: 'requestFailed', error: { message: 'No previous session on this browser.', code: 'NO_SESSION', retryable: false } });
           return;
@@ -60,8 +64,9 @@ export function TriageProvider({ children }) {
         dispatch({ type: 'requestStarted', request: { kind: 'recover' } });
         try {
           const result = await getSession(id);
-          const firstUser = result.messages?.find((m) => m.role === 'user');
-          dispatch({ type: 'recovered', result, emailText: firstUser?.text });
+          rememberSession(result.session_id);
+          rememberRecent(result);
+          dispatch({ type: 'recovered', result });
         } catch (error) {
           dispatch({ type: 'requestFailed', error });
         }

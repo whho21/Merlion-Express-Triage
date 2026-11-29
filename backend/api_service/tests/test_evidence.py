@@ -52,7 +52,7 @@ class EvidenceAdapterTests(unittest.TestCase):
 
     def test_missing_artifacts_are_failed_not_no_match(self):
         result = self.service.gather(self.identity, 'late')
-        self.assertEqual([card['status'] for card in result['evidence']], ['failed', 'failed'])
+        self.assertEqual([card['status'] for card in result['evidence']], ['failed', 'failed', 'failed'])
         self.assertEqual(result['citations'], [])
 
     def test_valid_empty_publication_is_a_real_no_match(self):
@@ -102,7 +102,8 @@ class EvidenceAdapterTests(unittest.TestCase):
                  'email_categories': ['late'], 'guide_version': 'v2', 'authority': 'Client Q02',
                  'fields': {}, 'ref': ref, 'locator': 'sheet:Resolution Guide|row:5'}
         (self.out / 'policy_chunks.jsonl').write_text(json.dumps(chunk) + '\n', encoding='utf-8')
-        policy = self.service.gather(self.identity, 'late')['evidence'][1]
+        with patch('backend.api_service.evidence.policy.parse_policy_file', return_value=([chunk], {})):
+            policy = self.service.gather(self.identity, 'late')['evidence'][1]
         self.assertEqual(policy['status'], 'found')
         no_rule = self.service.gather(self.identity, 'compliment')['evidence'][1]
         self.assertEqual(no_rule['status'], 'not_found')
@@ -121,6 +122,25 @@ class EvidenceAdapterTests(unittest.TestCase):
         self.assertTrue(all(card['status'] == 'failed' for card in result['evidence']))
         self.assertEqual(result['citations'], [])
         self.assertTrue(all(not card['facts'] for card in result['evidence']))
+
+    def test_email_requires_matching_system_and_original_source(self):
+        from backend.unstructured.emails import parse_email_file
+
+        path = self.root / 'data' / 'emails' / 'synthetic.txt'
+        path.parent.mkdir(parents=True)
+        path.write_text('From: person@example.invalid\nTo: support@example.invalid\n'
+                        'Date: Mon, 02 Jan 2023 10:00:00 +0000\nSubject: Late\n\n'
+                        'Private Person says order V1-99999 is late.', encoding='utf-8')
+        record, entry = parse_email_file(path, self.root / 'data')
+        (self.out / 'emails.jsonl').write_text(json.dumps(record) + '\n', encoding='utf-8')
+        self.write_json('manifest.json', {'files': [entry]})
+        result = self.service.gather(self.identity)
+        self.assertEqual(result['evidence'][2]['status'], 'found')
+        self.assertEqual(result['citations'][0]['record_key'], self.identity)
+        self.assertNotIn('Private Person', json.dumps(result))
+        self.assertEqual(self.service.gather(dict(self.identity, system_version='v2'))['evidence'][2]['status'], 'not_found')
+        path.write_text('changed', encoding='utf-8')
+        self.assertEqual(self.service.gather(self.identity)['evidence'][2]['status'], 'failed')
 
 
 if __name__ == '__main__':

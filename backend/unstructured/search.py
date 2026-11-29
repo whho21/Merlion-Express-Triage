@@ -39,14 +39,17 @@ QUERY_SYNONYMS = {
 
 def _envelope(status: str, data: Any = None, sources: Optional[List[str]] = None,
               error: Optional[Dict[str, Any]] = None, **extra: Any) -> Dict[str, Any]:
+    """The standard tool result shape. ok is False only when status is 'failed'."""
     return {"ok": status != "failed", "status": status, "data": data, "sources": sources or [], "error": error, **extra}
 
 
 def _tokens(text: str) -> List[str]:
+    """Lower-case words for keyword search, without stopwords and single letters."""
     return [t for t in TOKEN_RE.findall((text or "").lower()) if t not in STOPWORDS and len(t) > 1]
 
 
 def _load_jsonl(path: Path) -> Optional[List[Dict[str, Any]]]:
+    """Read a JSON-lines file, or None if it does not exist (so the caller can report INDEX_MISSING)."""
     if not path.is_file():
         return None
     with path.open(encoding="utf-8") as fh:
@@ -86,6 +89,17 @@ def _snippet(body: str, around: int) -> tuple:
 
 MODES = ("hybrid", "vector", "keyword")
 RRF_K = 60  # reciprocal-rank fusion constant (standard value)
+
+# The query the live API sends to rank related emails for a complaint category. Only this allowlisted phrase leaves
+# the machine, never the complaint text. Checked 24 Nov on the first online build: the bare words "where is parcel"
+# rank all 16 item-missing emails above the 16 parcel-not-received ones; "where is my parcel" ranks those 16 first.
+# Every other category already ranks all its own emails first with its plain name.
+CATEGORY_QUERIES = {"where_is_parcel": "where is my parcel"}
+
+
+def category_query(category: str) -> str:
+    """Plain-English search phrase for an email category (see CATEGORY_QUERIES)."""
+    return CATEGORY_QUERIES.get(category, category.replace("_", " "))
 
 
 def _ranked(query: str, pool: List[Dict[str, Any]], text_of, key_of, kind: str, mode: str, out_dir: Path,
@@ -136,6 +150,8 @@ def search_emails(query: str = "", order_number: Optional[str] = None, *, top_k:
 
 def _search_emails(query: str, order_number: Optional[str], top_k: int, mode: str, out_dir: Path,
                    embedder) -> Dict[str, Any]:
+    """The work behind search_emails: filter by order number, rank by the query, and return hits with exact character
+    citations."""
     records = _load_jsonl(out_dir / "emails.jsonl")
     if records is None:
         return _envelope("failed", error={"code": "INDEX_MISSING", "retryable": False,
@@ -187,6 +203,8 @@ def search_policy(query: str = "", effective_date: Optional[str] = None, *, cate
 
 def _search_policy(query: str, category: Optional[str], top_k: int, mode: str, out_dir: Path,
                    embedder) -> Dict[str, Any]:
+    """The work behind search_policy: pick rules by category or rank them by the query, and return hits with row
+    citations. A missing guide is an error, never an invented rule."""
     manifest_path = out_dir / "manifest.json"
     chunks = _load_jsonl(out_dir / "policy_chunks.jsonl")
     if chunks is None or not manifest_path.is_file():
